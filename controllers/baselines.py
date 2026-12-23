@@ -1,14 +1,16 @@
-"""Phase 1 baseline controllers for differential-drive trajectory tracking.
+"""Phase 1 & 2 baseline controllers for differential-drive trajectory tracking and avoidance.
 
-Implements three clean, progressively advanced baselines:
-1. KanayamaPIDController : Body-frame nonlinear feedback + feedforward + anti-windup integral.
-2. LTVLQRController      : Discrete-time Linear Time-Varying LQR via DARE along reference.
-3. PureNMPCController    : CasADi (IPOPT) multiple-shooting nonlinear MPC with actuator & rate bounds.
+Implements clean, progressively advanced baselines:
+1. KanayamaPIDController    : Body-frame nonlinear feedback + feedforward + anti-windup integral.
+2. KanayamaPIDAPFController : Kanayama-PID + Artificial Potential Field (APF) reactive avoidance.
+3. LTVLQRController         : Discrete-time Linear Time-Varying LQR via DARE along reference.
+4. PureNMPCController       : CasADi (IPOPT) multiple-shooting kinematic NMPC (optional hard Euclidean obstacles).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Sequence
 import time
 import numpy as np
 from scipy.linalg import solve_discrete_are
@@ -29,8 +31,11 @@ class ControlOutput:
 
     u: np.ndarray                         # Applied command [v_cmd, omega_cmd]
     solve_time_ms: float                  # Computation latency [ms]
-    pred_traj: np.ndarray | None = None   # Optional predicted horizon (N+1, 3)
+    pred_traj: np.ndarray | None = None   # Optional predicted horizon (N+1, 3+)
     feasible: bool = True                 # Solver convergence status
+    d_hat: np.ndarray | None = None       # Optional ESO disturbance estimate [d_v, d_w, d_y]
+    min_cbf_h: float | None = None        # Optional instantaneous min CBF margin [m]
+    max_slack: float = 0.0                # Optional max CBF slack variable [m]
 
 
 class KanayamaPIDController:
@@ -67,7 +72,9 @@ class KanayamaPIDController:
         state: np.ndarray,
         ref_poses: np.ndarray,
         ref_controls: np.ndarray,
+        obstacles: Sequence | None = None,
     ) -> ControlOutput:
+        del obstacles
         t0 = time.perf_counter()
         ref_pose = ref_poses[0]
         v_r, w_r = float(ref_controls[0, 0]), float(ref_controls[0, 1])
@@ -83,6 +90,81 @@ class KanayamaPIDController:
         u = clip_control(np.array([v_cmd, w_cmd], dtype=float), self.params)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return ControlOutput(u=u, solve_time_ms=elapsed_ms)
+
+
+class KanayamaPIDAPFController(KanayamaPIDController):
+    """Kanayama-PID combined with Artificial Potential Field (APF) reactive obstacle avoidance."""
+
+    def __init__(
+        self,
+        dt: float = 0.05,
+        params: RobotParams | None = None,
+        influence_dist: float = 0.72,
+        repulsive_gain: float = 0.55,
+        tangential_gain: float = 0.35,
+        safety_margin: float = 0.06,
+        **kwargs,
+    ) -> None:
+        super().__init__(dt=dt, params=params, **kwargs)
+        self.influence_dist = float(influence_dist)
+        self.repulsive_gain = float(repulsive_gain)
+        self.tangential_gain = float(tangential_gain)
+        self.safety_margin = float(safety_margin)
+
+    def compute(
+        self,
+        state: np.ndarray,
+        ref_poses: np.ndarray,
+        ref_controls: np.ndarray,
+        obstacles: Sequence | None = None,
+    ) -> ControlOutput:
+        t0 = time.perf_counter()
+        base = super().compute(state, ref_poses, ref_controls, obstacles=None)
+        if not obstacles:
+            return base
+
+        p = state[:2]
+        theta = float(state[2])
+        f_rep = np.zeros(2, dtype=float)
+        min_clear = float("inf")
+
+        for obs in obstacles:
+            o_pos = obs.pos + 0.15 * obs.vel
+            diff = p - o_pos
+            dist = float(np.linalg.norm(diff))
+            r_safe = self.params.body_radius + float(obs.radius) + self.safety_margin
+            clear = dist - r_safe
+            min_clear = min(min_clear, clear)
+
+            if clear < self.influence_dist:
+                d_eff = max(clear, 0.03)
+                n_vec = diff / max(dist, 1e-6)
+                mag = self.repulsive_gain * (1.0 / d_eff - 1.0 / self.influence_dist) / (d_eff ** 2)
+                mag = min(mag, 3.5)
+                t_vec = np.array([-n_vec[1], n_vec[0]], dtype=float)
+                heading_vec = np.array([np.cos(theta), np.sin(theta)], dtype=float)
+                if np.dot(t_vec, heading_vec) < 0.0:
+                    t_vec = -t_vec
+                f_rep += mag * n_vec + (self.tangential_gain * min(mag, 2.0)) * t_vec
+
+        if np.linalg.norm(f_rep) > 1e-6:
+            c, s = np.cos(theta), np.sin(theta)
+            f_bx = c * f_rep[0] + s * f_rep[1]
+            f_by = -s * f_rep[0] + c * f_rep[1]
+            v_cmd = base.u[0] + 0.35 * f_bx
+            w_cmd = base.u[1] + 1.45 * f_by
+            if min_clear < 0.12 and f_bx < 0.0:
+                v_cmd = min(v_cmd, 0.12)
+            u = clip_control(np.array([v_cmd, w_cmd], dtype=float), self.params)
+        else:
+            u = base.u
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return ControlOutput(
+            u=u,
+            solve_time_ms=elapsed_ms,
+            min_cbf_h=min_clear if np.isfinite(min_clear) else None,
+        )
 
 
 class LTVLQRController:
@@ -108,7 +190,9 @@ class LTVLQRController:
         state: np.ndarray,
         ref_poses: np.ndarray,
         ref_controls: np.ndarray,
+        obstacles: Sequence | None = None,
     ) -> ControlOutput:
+        del obstacles
         t0 = time.perf_counter()
         ref_pose = ref_poses[0]
         v_r, w_r = float(ref_controls[0, 0]), float(ref_controls[0, 1])
@@ -145,6 +229,8 @@ class PureNMPCController:
         q_term_scale: float = 2.0,
         r_diag: tuple[float, float] = (0.5, 0.3),
         r_delta_diag: tuple[float, float] = (1.5, 1.0),
+        max_obstacles: int = 0,
+        safety_margin: float = 0.04,
     ) -> None:
         self.dt = float(dt)
         self.N = int(horizon)
@@ -153,6 +239,8 @@ class PureNMPCController:
         self.q_term = self.q_diag * float(q_term_scale)
         self.r_diag = np.asarray(r_diag, dtype=float)
         self.r_delta = np.asarray(r_delta_diag, dtype=float)
+        self.max_obstacles = int(max_obstacles)
+        self.safety_margin = float(safety_margin)
 
         self._u_prev = np.zeros(2, dtype=float)
         self._warm_x: np.ndarray | None = None
@@ -181,11 +269,15 @@ class PureNMPCController:
         X = ca.SX.sym("X", 3, N + 1)
         U = ca.SX.sym("U", 2, N)
 
-        # Parameters: x0 (3), u_prev (2), X_ref (3, N+1), U_ref (2, N)
+        # Parameters: x0 (3), u_prev (2), X_ref (3, N+1), U_ref (2, N), optional obstacles
         x0_p = ca.SX.sym("x0", 3)
         u_prev_p = ca.SX.sym("u_prev", 2)
         x_ref_p = ca.SX.sym("x_ref", 3, N + 1)
         u_ref_p = ca.SX.sym("u_ref", 2, N)
+
+        M = self.max_obstacles
+        obs_xy_p = ca.SX.sym("obs_xy", 2 * M, N + 1) if M > 0 else None
+        obs_r_p = ca.SX.sym("obs_r", M) if M > 0 else None
 
         Q = ca.diag(ca.DM(self.q_diag))
         Q_f = ca.diag(ca.DM(self.q_term))
@@ -223,18 +315,32 @@ class PureNMPCController:
             lbg_list.extend([-dv_max, -dw_max])
             ubg_list.extend([dv_max, dw_max])
 
+            # Optional hard Euclidean distance obstacle constraints (standard Pure-NMPC baseline)
+            if M > 0:
+                p_next = X[:2, k + 1]
+                for j in range(M):
+                    o_jk = obs_xy_p[2 * j : 2 * j + 2, k + 1]
+                    r_safe = self.params.body_radius + obs_r_p[j] + self.safety_margin
+                    dist_sq = ca.sumsqr(p_next - o_jk) - r_safe * r_safe
+                    g_list.append(dist_sq)
+                    lbg_list.append(0.0)
+                    ubg_list.append(ca.inf)
+
         # Terminal cost
         ex_f = X[:, N] - x_ref_p[:, N]
         cost += ca.mtimes([ex_f.T, Q_f, ex_f])
 
         # Decision vector ordering: flatten(X) column-major then flatten(U) column-major
         opt_vars = ca.vertcat(ca.reshape(X, -1, 1), ca.reshape(U, -1, 1))
-        params_vec = ca.vertcat(
+        p_parts = [
             x0_p,
             u_prev_p,
             ca.reshape(x_ref_p, -1, 1),
             ca.reshape(u_ref_p, -1, 1),
-        )
+        ]
+        if M > 0:
+            p_parts.extend([ca.reshape(obs_xy_p, -1, 1), obs_r_p])
+        params_vec = ca.vertcat(*p_parts)
         g_vec = ca.vertcat(*g_list)
 
         nlp = {"x": opt_vars, "f": cost, "g": g_vec, "p": params_vec}
@@ -271,26 +377,44 @@ class PureNMPCController:
             prev_ang = unwrapped[k, 2]
         return unwrapped
 
+    def _pack_obstacles(self, p0: np.ndarray, obstacles: Sequence | None) -> tuple[np.ndarray, np.ndarray]:
+        """Pack up to max_obstacles closest obstacles into fixed-size horizon arrays."""
+        M = self.max_obstacles
+        obs_xy = np.full((2 * M, self.N + 1), 1e3, dtype=float)
+        obs_r = np.zeros(M, dtype=float)
+        if not obstacles or M == 0:
+            return obs_xy, obs_r
+
+        ranked = sorted(obstacles, key=lambda o: float(np.linalg.norm(o.pos - p0)))[:M]
+        for j, obs in enumerate(ranked):
+            pred = obs.predict(self.dt, self.N)
+            obs_xy[2 * j, :] = pred[:, 0]
+            obs_xy[2 * j + 1, :] = pred[:, 1]
+            obs_r[j] = float(obs.radius)
+        return obs_xy, obs_r
+
     def compute(
         self,
         state: np.ndarray,
         ref_poses: np.ndarray,
         ref_controls: np.ndarray,
+        obstacles: Sequence | None = None,
     ) -> ControlOutput:
         t0 = time.perf_counter()
         N = self.N
         x0 = state[:3].astype(float).copy()
         ref_unwrapped = self._unwrap_ref_headings(float(x0[2]), ref_poses)
 
-        # Pack parameters in CasADi column-major (Fortran) order
-        p_val = np.concatenate(
-            [
-                x0,
-                self._u_prev,
-                ref_unwrapped.T.reshape(-1, order="F"),
-                ref_controls.T.reshape(-1, order="F"),
-            ]
-        )
+        p_list = [
+            x0,
+            self._u_prev,
+            ref_unwrapped.T.reshape(-1, order="F"),
+            ref_controls.T.reshape(-1, order="F"),
+        ]
+        if self.max_obstacles > 0:
+            obs_xy, obs_r = self._pack_obstacles(x0[:2], obstacles)
+            p_list.extend([obs_xy.reshape(-1, order="F"), obs_r])
+        p_val = np.concatenate(p_list)
 
         # Shift warm-start guess
         if self._warm_x is None or self._warm_u is None:
@@ -299,7 +423,6 @@ class PureNMPCController:
             u_guess = ref_controls.copy()
         else:
             x_guess = np.vstack([self._warm_x[1:], self._warm_x[-1:]])
-            # Re-align warm-start angles smoothly with x0[2]
             shift_ang = float(x0[2] - x_guess[0, 2])
             if abs(shift_ang) > np.pi:
                 x_guess[:, 2] += np.round(shift_ang / (2.0 * np.pi)) * 2.0 * np.pi
@@ -321,17 +444,24 @@ class PureNMPCController:
             p=p_val,
         )
         stats = self._solver.stats()
-        feasible = bool(stats.get("success", False))
+        status = str(stats.get("return_status", ""))
+        feasible = bool(stats.get("success", False)) or status in ("Solve_Succeeded", "Solved_To_Acceptable_Level")
 
         z_opt = np.asarray(sol["x"], dtype=float).ravel()
         n_x_vars = 3 * (N + 1)
         x_opt = z_opt[:n_x_vars].reshape((3, N + 1), order="F").T
         u_opt = z_opt[n_x_vars:].reshape((2, N), order="F").T
 
-        self._warm_x = x_opt
-        self._warm_u = u_opt
+        if feasible and np.all(np.isfinite(u_opt[0])):
+            self._warm_x = x_opt
+            self._warm_u = u_opt
+            u_cmd = clip_control(u_opt[0], self.params)
+        else:
+            # Hard-constraint infeasibility fallback: decelerate safely to avoid NaNs
+            self._warm_x = None
+            self._warm_u = None
+            u_cmd = clip_control(np.array([0.45 * self._u_prev[0], 0.45 * self._u_prev[1]]), self.params)
 
-        u_cmd = clip_control(u_opt[0], self.params)
         self._u_prev = u_cmd.copy()
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0

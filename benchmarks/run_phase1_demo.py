@@ -1,13 +1,15 @@
 """Phase 1 Baseline Benchmark: PID vs LTV-LQR vs Pure-NMPC (Nominal & Perturbed) + MuJoCo check.
 
-Generates:
-1. outputs/phase1_baseline_comparison.png  (300 DPI publication-style 2x2 diagnostic figure)
-2. outputs/phase1_tracking.gif             (smooth 2D tracking animation with NMPC prediction ribbon)
+Generates (under outputs/<exp_name>/):
+1. figures/phase1_baseline_comparison.png  (publication-style 2x2 diagnostic figure)
+2. animations/phase1_tracking.gif          (smooth 2D tracking animation with NMPC prediction ribbon)
 """
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
+import sys
 import numpy as np
 import matplotlib
 
@@ -15,14 +17,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from benchmarks.output_layout import resolve_experiment_dirs
 from sim_core.robot_model import RobotParams, rk4_step_perturbed, wrap_angle
 from sim_core.trajectories import CircleTrajectory, FigureEightTrajectory, disturbance_profile
 from sim_core.mujoco_env import MuJoCoDiffDriveEnv
 from controllers.baselines import KanayamaPIDController, LTVLQRController, PureNMPCController
-
-ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "outputs"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def run_rollout(
@@ -308,6 +311,12 @@ def save_tracking_gif(pert_results: dict, save_path: Path, stride: int = 4) -> N
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run Phase 1 baseline comparison benchmark.")
+    parser.add_argument("--exp-name", type=str, default="phase1_baselines", help="Experiment subfolder under outputs/.")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Optional explicit experiment directory override.")
+    args = parser.parse_args()
+    dirs = resolve_experiment_dirs(args.exp_name, out_dir=args.out_dir)
+
     dt = 0.05
     horizon = 20
     params = RobotParams()
@@ -343,8 +352,8 @@ def main() -> None:
     print(f"LTV-LQR Slip+Push+Load SS-RMSE   : {mj_stats['mujoco_perturbed_rmse_m']*100:.2f} cm")
     print(f"LTV-LQR Slip+Push+Load Max Error : {mj_stats['mujoco_perturbed_max_m']*100:.2f} cm")
 
-    fig_path = OUT_DIR / "phase1_baseline_comparison.png"
-    gif_path = OUT_DIR / "phase1_tracking.gif"
+    fig_path = dirs.ensure_figures() / "phase1_baseline_comparison.png"
+    gif_path = dirs.ensure_animations() / "phase1_tracking.gif"
     plot_comparison(nom_results, pert_results, fig_path)
     save_tracking_gif(pert_results, gif_path)
     print(f"\nSaved diagnostic figure : {fig_path}")

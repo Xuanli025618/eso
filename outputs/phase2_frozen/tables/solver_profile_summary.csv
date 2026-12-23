@@ -1,0 +1,4 @@
+solver_key,solver,n_steps,mean_ms,median_ms,p95_ms,p99_ms,max_ms,feasible_rate_pct,speedup_vs_pure_mean,speedup_vs_esocbf_mean,speedup_vs_esocbf_p99,max_rate_hz_p99
+pure_nmpc,"Pure-NMPC (CasADi/IPOPT, hard obs)",2000,15.7826,4.9796,47.7128,52.2286,62.9395,68.7,1.0,0.6,0.28,19.1
+eso_cbf_nmpc,"ESO-CBF-NMPC (CasADi/IPOPT, soft D-CBF)",2000,9.5352,9.5764,12.4582,14.4001,31.7003,100.0,1.66,1.0,1.0,69.4
+eso_cbf_osqp,"ESO-CBF-LTV-MPC (OSQP, soft D-CBF)",2000,1.801,1.7323,3.7112,4.6801,6.3973,100.0,8.76,5.29,3.08,213.7

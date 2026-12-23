@@ -96,4 +96,4 @@ $$\min_{X_{0:N},\, U_{0:N-1}} \sum_{k=0}^{N-1} \Big( \|x_k - x_{r,k}\|_Q^2 + \|u
 2. 为什么体坐标系误差下，$v_r = 0$ 会导致线性化系统丧失能控性？
 3. 在 `PureNMPCController` 里，为什么要把参考航向角先做连续解包裹再喂给 CasADi？
 4. 跑完 `benchmarks/run_phase1_demo.py` 后，为什么在无扰动时 Pure-NMPC 跟踪极准，但在出现外阻力/侧滑后也会产生明显稳态误差？
-5. 观察 `outputs/phase1_baseline_comparison.png` 右下角的 P99 耗时：为什么 `Pure-NMPC (CasADi + IPOPT)` 不能直接上 50 Hz 实车，这如何自然引出我们 Phase 2 的 **ESO 抗扰 + OSQP 凸线性化加速**？
+5. 观察 `outputs/phase1_baselines/figures/phase1_baseline_comparison.png` 右下角的 P99 耗时：为什么 `Pure-NMPC (CasADi + IPOPT)` 不能直接上 50 Hz 实车，这如何自然引出我们 Phase 2 的 **ESO 抗扰 + OSQP 凸线性化加速**？

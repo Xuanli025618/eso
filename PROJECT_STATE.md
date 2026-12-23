@@ -1,0 +1,107 @@
+# PROJECT_STATE — 项目状态与跨对话交接本
+
+> **最后更新**：2026-12-24（Phase 2 全面冻结 & `outputs/` 目录规范化）  
+> **目标**：《复杂干扰下移动机器人轨迹跟踪与动态避障的实时预测控制设计与实现》（2028 控制工程考研复试 STAR 核心项目 + 本科毕业设计）  
+> **硬件路线**：T3 集成开源 ROS 2 差速小车（2200–3200 元）+ 俯视 USB 相机 ArUco 真值追踪；实车阶段切 Ubuntu 24.04 双系统 + ROS 2 Jazzy + `rmw_cyclonedds_cpp`。
+
+---
+
+## 1. 阶段总览与 Git 里程碑
+
+| 阶段 | 状态 | Git 锚点 | 核心交付 |
+|---|---|---|---|
+| **Phase 1** | 已完成 | `a57f8db` | 差速 3D/5D 模型、8 字/圆轨迹、MuJoCo 3D 场景、PID/LTV-LQR/Pure-NMPC 基线、`docs/phase1_math_notes.md` |
+| **Phase 2** | **已冻结** | `v0.2-phase2-frozen` | 离散 LESO（匹配+非匹配侧滑）+ 初始锚定软 D-CBF + 稀疏 OSQP 实时求解（P99 < 5 ms）+ 双层非线性安全滤波 + 1200 次蒙特卡洛消融 + 2000 步压测 + MuJoCo 3D 闭环 + 10 张 IEEE 图 + 已核查 `docs/phase2_math_notes.md` |
+| **Phase 3** | 待开始 | — | `ros2_ws/src/eso_cbf_nmpc_ros2/`（ArUco/EKF-ESO 节点 + 50 Hz OSQP `/cmd_vel` 节点 + RViz2 可视化 + CycloneDDS 跨版本配置 + 纯 Python 逻辑单测）与 T3 实车 Sim2Real |
+| **Phase 4** | 待开始 | — | 复试与毕设资料包（`docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md`）+ 论文矢量 PDF 统一导出 |
+
+---
+
+## 2. Phase 2 冻结架构与核心参数（禁止未经确认随意修改）
+
+- **离散 LESO**（`controllers/eso_observer.py`）：
+  - 精确 ZOH 速度通道 `a = exp(-dt/tau), b = 1 - a, g = tau*(1 - a)`；
+  - 统一现时滤波增益 `l_1 = 1 - beta^2`, `l_2 = (1 - beta)*(1 - a*beta)/g`, `beta = exp(-omega_o*dt)`，默认带宽 `omega_o = 16.0 rad/s`（Pareto 拐点）；
+  - 2D 中点法向投影提取非匹配侧滑 `d_y`，配合直角三角形蟹行平衡角 `dtheta_crab = -arcsin(clip(d_y/v_eff, -sin(0.55), sin(0.55)))`；
+  - 快起慢落自适应安全裕度 `delta_margin(e_d) in [0.08, 0.14] m`（死区 `0.40`）。
+- **实时稀疏 OSQP 控制器**（`controllers/eso_cbf_ltv_mpc_osqp.py`）：
+  - 冻结尺寸：`N = 16`, `N_cbf = 12`, `M = 6`（`n_z = 189`, `n_con = 293`）；
+  - 权重：`q_diag = (6.0, 6.0, 0.9, 0.15, 0.08)`, `q_term_scale = 2.2`, `r_diag = (0.06, 0.045)`, `r_delta_diag = (0.22, 0.15)`；
+  - D-CBF 与松弛：`cbf_gamma = 0.22`, 独立松弛 `s_{j,k}` 配 `slack_w1 = 800.0`, `slack_w2 = 1500.0`；
+  - 关键机制：初始非线性锚定全局 Cauchy-Schwarz D-CBF + 弯曲绕行初值展开 + 障碍邻近自适应 1/2 次 SQP + 第二层向量化精确非线性 12 步 / 30 动作 CBF 安全滤波器（`use_safety_filter = True`，滤波后回写 `_warm_u[0]`）。
+- **公平场景库**（`sim_core/scenarios.py`）：
+  - 4 个标准工况：`S1_disturbed_tracking`、`S2_slip_corridor`、`S3_dynamic_crossing`、`S4_extreme_stress`；
+  - 确定性构造约束：开局 `[0, 2.5] s` 距机器人 `> 1.0 m`、障碍物两两间距 `> 0.55 m`；全部控制器共享 `seed = 0..49`，**0 个种子被事后剔除**。
+
+---
+
+## 3. 已验证冻结基准指标（数据来源：`outputs/phase2_frozen/tables/`）
+
+### 3.1 自动化测试
+- `.venv\Scripts\python.exe -m pytest -v`：**17/17 PASSED**，零 Warning（含 9 项 Phase 1 测试 + 5 项 ESO 测试 + 3 项 CBF/OSQP 与 50 种子 S3 零碰撞测试）。
+
+### 3.2 蒙特卡洛 6 算法 × 4 工况 × 50 种子（1,200 次闭环，`ablation_summary.csv`）
+- **S1 复合干扰跟踪**：`Pure-NMPC` SS-RMSE `18.95 cm` vs **`ESO-CBF-MPC (OSQP)` `3.48 ± 0.73 cm`（下降 81.6%）**，P99 `0.98 ms`。
+- **S2 强滑移狭窄走廊**：`Pure-NMPC` 碰撞 `100%` / 可行率 `45.7%`；`ESO-NMPC` 碰撞 `24%` / 可行率 `84.4%`；`No Filter` 碰撞 `0%` / `59.17 cm`；**`OSQP` 碰撞 `0.0%` / `55.73 cm` / 可行率 `100%` / 最紧净距 `+7.6 cm`**。
+- **S3 动态障碍横穿**：`Pure-NMPC` 碰撞 `66%` / 可行率 `78.2%`；`ESO-NMPC` 碰撞 `74%` / 可行率 `74.7%`；`No Filter` 碰撞 `20%`；**`OSQP` 碰撞 `0.0% (50/50)` / 可行率 `100%` / 均值净距 `+8.7 cm` / 最紧净距 `+0.6 cm`**。
+- **S4 极端复合压力**：`Pure-NMPC` 碰撞 `98%` / 可行率 `54.7%`；`ESO-NMPC` 碰撞 `92%` / 可行率 `73.6%`；`No Filter` 碰撞 `2%`；**`OSQP` 碰撞 `0.0% (50/50)` / 可行率 `100%` / 均值净距 `+9.9 cm` / 最紧净距 `+2.7 cm`**。
+
+### 3.3 2000 步单核连续求解耗时（`solver_profile_summary.csv`，`N=16, M=6`）
+| 求解器 | Mean | Median | P95 | P99 | Max | 可行率 | 相对加速 |
+|---|---|---|---|---|---|---|---|
+| `Pure-NMPC (CasADi/IPOPT, hard)` | 15.78 ms | 4.98 ms | 47.71 ms | 52.23 ms | 62.94 ms | 68.7% | 1.0× |
+| `ESO-CBF-NMPC (CasADi/IPOPT, soft)` | 9.54 ms | 9.58 ms | 12.46 ms | 14.40 ms | 31.70 ms | 100.0% | 1.66× |
+| **`ESO-CBF-LTV-MPC (OSQP, soft)`** | **1.80 ms** | **1.73 ms** | **3.71 ms** | **4.68 ms** | **6.40 ms** | **100.0%** | **8.76× 均值 / 11.2× P99（213.7 Hz）** |
+
+### 3.4 ESO 带宽 Pareto 拐点（`eso_bandwidth_pareto.csv`）
+- `omega_o = 16.0 rad/s`：SS-RMSE `3.41 cm`，控制总变差 `TV(u) = 0.0458`；继续升到 `32.0` 时 RMSE 几乎不变（`3.35 cm`）但控制抖动暴涨至 `0.0762`。
+
+### 3.5 MuJoCo 3D 物理闭环（`phase2_mujoco_results.json`，湿滑 `mu=0.24` + `4.5 N` 侧推 + `+1.5 kg` 负载 + 双动障）
+- **Circle**：`OSQP` 侧滑窗 RMSE **`0.13 cm`**（10× 优于 `Pure-NMPC 1.31 cm` 与 `LTV-LQR 1.29 cm`），最紧净距 `+7.7 cm`（无碰、可行率 100%、P99 `3.89 ms`），LESO 侧滑估计相关系数 `r = 0.9815`；而 `Pure-NMPC` 与 `LTV-LQR` 均碰撞。
+- **Figure-8**：`OSQP` SS-RMSE `52.59 cm`、侧滑窗 RMSE `0.66 cm`、最紧净距 `+11.1 cm`（无碰、可行率 100%、P99 `2.94 ms`、`r = 0.9579`），全面优于 `Pure-NMPC`（`60.45 cm`, `+4.0 cm`, 可行率 98.1%, P99 `38.72 ms`）与 `LTV-LQR`（碰撞）。
+
+---
+
+## 4. `outputs/` 标准化目录结构
+
+```text
+outputs/
+├── phase1_baselines/
+│   ├── figures/        # phase1_baseline_comparison.png
+│   └── animations/     # phase1_tracking.gif (本地保留，Git 忽略)
+└── phase2_frozen/
+    ├── tables/         # ablation_summary.csv, ablation_trials.csv, eso_bandwidth_pareto.csv,
+    │                   # solver_profile_summary.csv, phase2_mujoco_results.json
+    ├── data/           # canonical_traces.npz, solver_profile.npz, phase2_mujoco_traces.npz (本地保留，Git 忽略)
+    ├── figures/        # fig01..fig10.png (300 DPI；后期写论文时加 --export-pdf 生成矢量 PDF)
+    └── animations/     # phase2_dynamic_avoidance.gif (本地保留，Git 忽略)
+```
+
+---
+
+## 5. 已踩坑与废弃路线登记表（防新对话重踩旧坑）
+
+1. **OSQP v1.1.3 四个数值坑**：
+   - `solve()` 必须传 `raise_error=False`，`setup()` 用 `polishing=False, warm_starting=True`，否则每步爆 `PendingDeprecationWarning` 拖慢 +1 ms；
+   - Ruiz 平衡缩放只在 `setup()` 执行一次，初始化非零模板不得用 `1e-9`，必须用真实量级 `O(0.01~0.7)`；
+   - 等式行（`init`/`dyn`）初始下上界必须设 `0.0 == 0.0`，不能用 `[-inf, +inf]`，否则被误判为 `LOOSE` 破坏 `rho_vec`；
+   - `adaptive_rho_interval=0` 依赖系统时钟导致跨次运行非确定性，已固定为 `25`；二次松弛权重 `w2` 过大会把 `cond(P)` 顶爆至 `>2e5` 引发迭代超限急停死循环，已改为 L1 主导 `w1=800` + 适中 `w2=1500`（条件数降低 6.3×）。
+2. **两段式线性化 D-CBF 失效（已废弃）**：`tilde_h_{k+1} >= (1-gamma)*tilde_h_k` 在弯曲绕行时右侧会变负并级联允许零松弛穿障，已替换为**初始精确非线性锚定全局 Cauchy-Schwarz D-CBF**。
+3. **共享松弛 `s_k` 与激进 90° 侧向法向（均已废弃）**：共享松弛会互相免费放水；90° 侧向伪法向会对迎面动障制造 `1.1 m` 假违约。已改为独立松弛 `s_{j,k}` + 精确径向法向与 `<=20°` 迎面破对称偏置。
+4. **限速倒车 `allow_reverse_speed=0.08`（已废弃）**：虽略改善 S2 静态走廊，却破坏了 S3/S4 迎面动障倒车避险能力；已恢复全速倒车并在初值展开中优先正向 S 弯。
+5. **MuJoCo 抓地物理上限**：`mu=0.18` 时最大静摩擦力 `mu*m*g = 7.94 N < 8.0 N`，任何控制器都会失控侧滑；可控湿滑强扰区已标定为 `mu=0.24` + `4.5 N` 侧推 + `+1.5 kg` 负载。
+6. **Windows 多进程 OpenBLAS OOM**：并发 >4 进程未锁单线程 BLAS 会内存分配失败；已在 `run_ablation.py` 顶部强制 `OPENBLAS_NUM_THREADS=1` 且默认 `workers <= 4`。
+
+---
+
+## 6. 下一步待办（开新对话可直接点选）
+
+- **选项 A — Phase 3（ROS 2 Jazzy + ArUco + T3 Sim2Real）**：
+  1. 在 `ros2_ws/src/eso_cbf_nmpc_ros2/` 搭建 `ament_python` 包，直接调用冻结的 `DiscreteLESO` 与 `ESOCBFLTVMPCController`；
+  2. 实现 `aruco_ekf_eso_node`（俯视 USB 相机 ArUco 真值定位 + `/odom`/`/imu` 融合）与 `mpc_controller_node`（50 Hz 定时器、`/cmd_vel`、RViz2 预测带/安全圈可视化、超时急停看门狗）；
+  3. 配套纯 Python 逻辑单测（Windows 可直接 `pytest` 验证）、CycloneDDS 跨版本配置模板与 STM32 极简四件套指南。
+- **选项 B — Phase 4（复试 STAR 与毕设写作资料包）**：
+  1. `docs/star_interview_kit.md`（简历 4 句 STAR 锚点、中英文 3 分钟口播、8 页答辩 PPT 提纲）；
+  2. `docs/professor_qa_30.md`（30 道控制教授高频深挖问答 + 白板推导 + 代码/表格引用）；
+  3. `docs/thesis_outline.md`（5 章毕设提纲，逐节映射 `fig01`–`fig10` 与 `tables/*.csv`）；
+  4. `docs/debugging_journal.md`（工程调参踩坑手记，直接复用第 5 节实测排雷素材）。
