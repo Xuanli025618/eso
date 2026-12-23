@@ -1,0 +1,27 @@
+[project]
+name = "eso-cbf-nmpc-robot"
+version = "0.1.0"
+description = "Real-Time Predictive Control for Trajectory Tracking and Dynamic Obstacle Avoidance of Mobile Robots under Complex Disturbances"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "matplotlib>=3.8",
+    "pillow>=10.0",
+    "casadi>=3.6",
+    "osqp>=0.6.5",
+    "mujoco>=3.1",
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sim_core*", "controllers*", "benchmarks*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

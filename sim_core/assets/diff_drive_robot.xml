@@ -1,0 +1,55 @@
+<mujoco model="t3_diff_drive_robot">
+  <compiler angle="radian" coordinate="local" inertiafromgeom="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="RK4"/>
+
+  <default>
+    <geom condim="3" friction="0.8 0.005 0.0001" rgba="0.2 0.5 0.8 1"/>
+  </default>
+
+  <asset>
+    <texture type="2d" name="grid_tex" builtin="checker" rgb1="0.93 0.94 0.96" rgb2="0.84 0.86 0.90" width="512" height="512"/>
+    <material name="floor_mat" texture="grid_tex" texrepeat="12 12" reflectance="0.1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 4" dir="0 0 -1" diffuse="0.9 0.9 0.9"/>
+    <!-- Floor priority=1 so runtime floor_friction changes cleanly govern wheel-floor traction -->
+    <geom name="floor" type="plane" size="10 10 0.1" material="floor_mat" priority="1" friction="0.95 0.005 0.0001"/>
+
+    <!-- Differential-drive chassis (track width L = 0.24 m, wheel radius r = 0.04 m) -->
+    <body name="chassis" pos="0 0 0.055">
+      <freejoint name="chassis_free"/>
+      <geom name="chassis_base" type="cylinder" size="0.15 0.025" mass="2.6" rgba="0.16 0.45 0.72 1"/>
+      <!-- Heading indicator arrow/lidar turret -->
+      <geom name="lidar_turret" type="cylinder" pos="0.03 0 0.045" size="0.038 0.02" mass="0.2" rgba="0.15 0.18 0.22 1"/>
+      <geom name="nose_marker" type="box" pos="0.11 0 0.03" size="0.03 0.012 0.008" mass="0.02" rgba="0.92 0.32 0.20 1"/>
+
+      <!-- Low-friction front and rear caster balls: priority=2 guarantees zero brake drag on floor -->
+      <geom name="front_caster" type="sphere" pos="0.11 0 -0.0395" size="0.015" mass="0.05" priority="2" friction="0.005 0.0001 0.0001" rgba="0.4 0.4 0.4 1"/>
+      <geom name="rear_caster" type="sphere" pos="-0.11 0 -0.0395" size="0.015" mass="0.05" priority="2" friction="0.005 0.0001 0.0001" rgba="0.4 0.4 0.4 1"/>
+
+      <!-- Left wheel at y = +0.12 m -->
+      <body name="left_wheel" pos="0 0.12 -0.015">
+        <joint name="left_wheel_joint" type="hinge" axis="0 1 0" damping="0.005"/>
+        <geom name="left_wheel_geom" type="cylinder" zaxis="0 1 0" size="0.04 0.015" mass="0.12" friction="1.1 0.005 0.0001" rgba="0.15 0.15 0.15 1"/>
+      </body>
+
+      <!-- Right wheel at y = -0.12 m -->
+      <body name="right_wheel" pos="0 -0.12 -0.015">
+        <joint name="right_wheel_joint" type="hinge" axis="0 1 0" damping="0.005"/>
+        <geom name="right_wheel_geom" type="cylinder" zaxis="0 1 0" size="0.04 0.015" mass="0.12" friction="1.1 0.005 0.0001" rgba="0.15 0.15 0.15 1"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="chassis" body2="left_wheel"/>
+    <exclude body1="chassis" body2="right_wheel"/>
+  </contact>
+
+  <actuator>
+    <!-- Velocity servos matching realistic T3 3kg robot wheel motor torque (~0.8 N*m) and tau ~ 0.04s -->
+    <velocity name="left_wheel_vel" joint="left_wheel_joint" kv="0.35" forcerange="-0.8 0.8"/>
+    <velocity name="right_wheel_vel" joint="right_wheel_joint" kv="0.35" forcerange="-0.8 0.8"/>
+  </actuator>
+</mujoco>
