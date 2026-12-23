@@ -1,0 +1,32 @@
+# Sample overhead USB camera ground-plane homography calibration file
+# Generated via `eso_cbf_nmpc_ros2.core.aruco_geometry.compute_planar_homography(pixel_pts, world_pts)`.
+#
+# Convention:
+# - Image origin (0, 0) is top-left pixel; u increases right (+x_world), v increases down (-y_world).
+# - The 4 floor markers span a 4.0 m x 2.4 m calibration rectangle centered at world origin (0.0, 0.0).
+# - Replace with your own measured pixel/world points before running on the physical T3 arena.
+
+camera_resolution: [1280, 720]
+
+# Four floor calibration corners in pixel coordinates [u, v]: [Top-Left, Top-Right, Bottom-Right, Bottom-Left]
+pixel_points:
+  - [140.0, 60.0]
+  - [1140.0, 60.0]
+  - [1140.0, 660.0]
+  - [140.0, 660.0]
+
+# Corresponding physical floor coordinates in meters [x, y] in `odom` frame
+world_points_m:
+  - [-2.0, 1.2]
+  - [2.0, 1.2]
+  - [2.0, -1.2]
+  - [-2.0, -1.2]
+
+# 3x3 planar homography H mapping homogeneous pixel [u, v, 1]^T -> ground world [x, y, 1]^T
+homography:
+  - [0.004, 0.0, -2.56]
+  - [0.0, -0.004, 1.44]
+  - [0.0, 0.0, 1.0]
+
+# RMS reprojection error on calibration points [m] (target < 0.015 m for real indoor camera)
+rms_error_m: 0.0

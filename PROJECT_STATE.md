@@ -1,6 +1,6 @@
 # PROJECT_STATE — 项目状态与跨对话交接本
 
-> **最后更新**：2026-12-24（Phase 2 全面冻结 & `outputs/` 目录规范化）  
+> **最后更新**：2026-12-24（Phase 3 ROS 2 Jazzy 功能包与脏数据故障注入闭环测试落地）  
 > **目标**：《复杂干扰下移动机器人轨迹跟踪与动态避障的实时预测控制设计与实现》（2028 控制工程考研复试 STAR 核心项目 + 本科毕业设计）  
 > **硬件路线**：T3 集成开源 ROS 2 差速小车（2200–3200 元）+ 俯视 USB 相机 ArUco 真值追踪；实车阶段切 Ubuntu 24.04 双系统 + ROS 2 Jazzy + `rmw_cyclonedds_cpp`。
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **Phase 1** | 已完成 | `a57f8db` | 差速 3D/5D 模型、8 字/圆轨迹、MuJoCo 3D 场景、PID/LTV-LQR/Pure-NMPC 基线、`docs/phase1_math_notes.md` |
 | **Phase 2** | **已冻结** | `v0.2-phase2-frozen` | 离散 LESO（匹配+非匹配侧滑）+ 初始锚定软 D-CBF + 稀疏 OSQP 实时求解（P99 < 5 ms）+ 双层非线性安全滤波 + 1200 次蒙特卡洛消融 + 2000 步压测 + MuJoCo 3D 闭环 + 10 张 IEEE 图 + 已核查 `docs/phase2_math_notes.md` |
-| **Phase 3** | 待开始 | — | `ros2_ws/src/eso_cbf_nmpc_ros2/`（ArUco/EKF-ESO 节点 + 50 Hz OSQP `/cmd_vel` 节点 + RViz2 可视化 + CycloneDDS 跨版本配置 + 纯 Python 逻辑单测）与 T3 实车 Sim2Real |
+| **Phase 3** | **代码与离线验证完成**（待 Ubuntu RViz2 / 实车实测） | `feat(phase3)` | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项含脏数据故障注入单测） |
 | **Phase 4** | 待开始 | — | 复试与毕设资料包（`docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md`）+ 论文矢量 PDF 统一导出 |
 
 ---
@@ -38,7 +38,7 @@
 ## 3. 已验证冻结基准指标（数据来源：`outputs/phase2_frozen/tables/`）
 
 ### 3.1 自动化测试
-- `.venv\Scripts\python.exe -m pytest -v`：**17/17 PASSED**，零 Warning（含 9 项 Phase 1 测试 + 5 项 ESO 测试 + 3 项 CBF/OSQP 与 50 种子 S3 零碰撞测试）。
+- `.venv\Scripts\python.exe -m pytest -v`：**23/23 PASSED**，零 Warning（含 9 项 Phase 1 测试 + 5 项 ESO 测试 + 3 项 CBF/OSQP 与 50 种子 S3 零碰撞测试 + **6 项 Phase 3 ROS 2 核心逻辑与脏数据故障注入 Sim2Real 闭环压测**）。
 
 ### 3.2 蒙特卡洛 6 算法 × 4 工况 × 50 种子（1,200 次闭环，`ablation_summary.csv`）
 - **S1 复合干扰跟踪**：`Pure-NMPC` SS-RMSE `18.95 cm` vs **`ESO-CBF-MPC (OSQP)` `3.48 ± 0.73 cm`（下降 81.6%）**，P99 `0.98 ms`。
@@ -91,15 +91,17 @@ outputs/
 4. **限速倒车 `allow_reverse_speed=0.08`（已废弃）**：虽略改善 S2 静态走廊，却破坏了 S3/S4 迎面动障倒车避险能力；已恢复全速倒车并在初值展开中优先正向 S 弯。
 5. **MuJoCo 抓地物理上限**：`mu=0.18` 时最大静摩擦力 `mu*m*g = 7.94 N < 8.0 N`，任何控制器都会失控侧滑；可控湿滑强扰区已标定为 `mu=0.24` + `4.5 N` 侧推 + `+1.5 kg` 负载。
 6. **Windows 多进程 OpenBLAS OOM**：并发 >4 进程未锁单线程 BLAS 会内存分配失败；已在 `run_ablation.py` 顶部强制 `OPENBLAS_NUM_THREADS=1` 且默认 `workers <= 4`。
+7. **Phase 3 脏数据压测抓出的两个真实 Sim2Real 坑（已修复）**：
+   - **障碍物一帧差分测速噪声放大 42×**：30 Hz ArUco 伴随 `1.2 cm` 噪声直接做 `(p_k - p_{k-1})/dt` 导致速度误差飙升至 `0.63 m/s`（真速的 2 倍），诱发 D-CBF 误判反向绕障碰撞；已改为恒速 **Alpha-Beta 滤波器**（`pos_alpha=0.30, vel_beta=0.04`, `max_extrapolate_s=0.45 s`），测速误差骤降 **8×**（均值 `0.031 m/s`）且跨 `0.4 s` 遮挡不断流。
+   - **双速率 50 Hz 二次限斜率叠加 ~25 ms 滞后**：冻结 20 Hz MPC 已内置 `a_max * 0.05` 速率约束，若 50 Hz 看门狗再用同值 `a_max * 0.02` 截断，会把合法单步指令切成 3 拍阶梯波并叠加 40 ms 通信延迟引发碰撞；已在 `ControllerRuntimeConfig.to_watchdog_config()` 按 `mpc_dt / pub_dt` 放宽单拍保护天花板，既保持异常尖峰拦截又消除二次滞后（5 种子脏数据压测碰撞率由 `4/5` 降至 **`0/5`**）。
 
 ---
 
 ## 6. 下一步待办（开新对话可直接点选）
 
-- **选项 A — Phase 3（ROS 2 Jazzy + ArUco + T3 Sim2Real）**：
-  1. 在 `ros2_ws/src/eso_cbf_nmpc_ros2/` 搭建 `ament_python` 包，直接调用冻结的 `DiscreteLESO` 与 `ESOCBFLTVMPCController`；
-  2. 实现 `aruco_ekf_eso_node`（俯视 USB 相机 ArUco 真值定位 + `/odom`/`/imu` 融合）与 `mpc_controller_node`（50 Hz 定时器、`/cmd_vel`、RViz2 预测带/安全圈可视化、超时急停看门狗）；
-  3. 配套纯 Python 逻辑单测（Windows 可直接 `pytest` 验证）、CycloneDDS 跨版本配置模板与 STM32 极简四件套指南。
+- **选项 A — Ubuntu 24.04 + ROS 2 Jazzy 真环境实测 & T3 上车**：
+  1. 在 Ubuntu 24.04 下按 `docs/phase3_sim2real_guide.md` 执行 `colcon build --symlink-install`，运行 `sim_demo.launch.py`（`noisy_mode:=true`）录屏 RViz2 动态避障；
+  2. 实车到位后按手册完成 4 步联调（架空轮子极性/急停 → `tau_v`/`tau_omega` 与死区标定 → 四点 ArUco 单应标定与 CycloneDDS 单播 → 低速圆/8 字/动障实测）。
 - **选项 B — Phase 4（复试 STAR 与毕设写作资料包）**：
   1. `docs/star_interview_kit.md`（简历 4 句 STAR 锚点、中英文 3 分钟口播、8 页答辩 PPT 提纲）；
   2. `docs/professor_qa_30.md`（30 道控制教授高频深挖问答 + 白板推导 + 代码/表格引用）；

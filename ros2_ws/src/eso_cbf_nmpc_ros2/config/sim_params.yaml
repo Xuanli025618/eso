@@ -1,0 +1,82 @@
+# ROS 2 Jazzy simulation parameters for ESO-CBF-LTV-MPC (OSQP) + ArUco/EKF + Virtual T3 Plant
+# All controller hyperparameters match the frozen Phase 2 configuration (v0.2-phase2-frozen).
+
+aruco_ekf_node:
+  ros__parameters:
+    publish_rate_hz: 50.0
+    odom_frame: "odom"
+    base_frame: "base_link"
+    use_camera_aruco: false
+    aruco_dict: "DICT_4X4_50"
+    robot_marker_id: 0
+    obstacle_marker_ids: [1, 2, 3, 4, 5, 6]
+    default_obstacle_radius: 0.20
+    homography_yaml: ""
+    camera_yaw_offset_rad: 0.0
+    tau_v: 0.08
+    tau_omega: 0.08
+    proc_std_xy: 0.08
+    proc_std_theta: 0.06
+    proc_std_v: 0.45
+    proc_std_omega: 0.75
+    odom_std_v: 0.06
+    odom_std_omega: 0.10
+    imu_std_omega: 0.04
+    aruco_std_xy: 0.015
+    aruco_std_theta: 0.03
+    imu_gyro_bias_z: 0.0
+    aruco_chi2_pos_thresh: 13.82
+    aruco_yaw_gate_rad: 0.65
+    track_timeout_s: 0.60
+    vel_ema_alpha: 0.45
+
+mpc_controller_node:
+  ros__parameters:
+    mpc_rate_hz: 20.0
+    pub_rate_hz: 50.0
+    odom_frame: "odom"
+    horizon: 16
+    cbf_horizon: 12
+    max_obstacles: 6
+    omega_o: 16.0
+    cbf_gamma: 0.22
+    safety_margin: 0.08
+    margin_max: 0.14
+    use_eso: true
+    use_safety_filter: true
+    sqp_iters_near_obs: 2
+    trajectory_type: "figure8"
+    traj_amp_x: 2.0
+    traj_amp_y: 1.2
+    traj_period: 24.0
+    circle_radius: 1.5
+    circle_speed: 0.6
+    body_radius: 0.16
+    v_max: 1.0
+    v_min: -0.5
+    omega_max: 2.0
+    a_max: 1.5
+    alpha_max: 3.5
+    tau_v: 0.08
+    tau_omega: 0.08
+    pose_timeout_s: 0.25
+    deadzone_v: 0.0
+    deadzone_omega: 0.0
+
+virtual_robot_sim_node:
+  ros__parameters:
+    scenario_id: "S3_dynamic_crossing"
+    seed: 0
+    randomize: false
+    noisy_mode: true
+    sim_rate_hz: 100.0
+    odom_rate_hz: 50.0
+    camera_rate_hz: 30.0
+    cmd_delay_ms: 40.0
+    plant_tau_scale: 1.35
+    aruco_drop_prob: 0.12
+    aruco_glitch_prob: 0.02
+    odom_slip_scale: 0.18
+    imu_bias_z: 0.03
+    odom_frame: "odom"
+    base_frame: "base_link"

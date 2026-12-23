@@ -1,0 +1,64 @@
+# Conservative real-robot parameters for first indoor commissioning on T3 diff-drive chassis
+# Fields tagged [CALIBRATE] MUST be identified on the physical T3 robot & camera before floor runs.
+
+aruco_ekf_node:
+  ros__parameters:
+    publish_rate_hz: 50.0
+    odom_frame: "odom"
+    base_frame: "base_link"
+    use_camera_aruco: true
+    aruco_dict: "DICT_4X4_50"
+    robot_marker_id: 0
+    obstacle_marker_ids: [1, 2, 3, 4, 5, 6]
+    default_obstacle_radius: 0.20
+    homography_yaml: ""              # [CALIBRATE] Pass calibrated 4-point floor homography YAML (or launch arg)
+    camera_yaw_offset_rad: 0.0       # [CALIBRATE] Offset (rad) if robot marker top edge != chassis +x nose
+    tau_v: 0.08                      # [CALIBRATE] First-order linear velocity lag from T3 step response [s]
+    tau_omega: 0.08                  # [CALIBRATE] First-order yaw-rate lag from T3 step response [s]
+    proc_std_xy: 0.08
+    proc_std_theta: 0.06
+    proc_std_v: 0.45
+    proc_std_omega: 0.75
+    odom_std_v: 0.08
+    odom_std_omega: 0.12
+    imu_std_omega: 0.04
+    aruco_std_xy: 0.02
+    aruco_std_theta: 0.04
+    imu_gyro_bias_z: 0.0             # [CALIBRATE] 10-second standstill mean of /imu angular_velocity.z [rad/s]
+    aruco_chi2_pos_thresh: 13.82
+    aruco_yaw_gate_rad: 0.65
+    track_timeout_s: 0.60
+    vel_ema_alpha: 0.45
+
+mpc_controller_node:
+  ros__parameters:
+    mpc_rate_hz: 20.0                # Keep 20 Hz (dt=0.05 s) to preserve frozen Phase 2 horizon & CBF tuning
+    pub_rate_hz: 50.0                # 50 Hz watchdog & /cmd_vel keepalive loop
+    odom_frame: "odom"
+    horizon: 16
+    cbf_horizon: 12
+    max_obstacles: 6
+    omega_o: 16.0
+    cbf_gamma: 0.22
+    safety_margin: 0.10              # Enlarged nominal safety margin for initial real-robot tests [m]
+    margin_max: 0.16                 # Enlarged disturbance-adaptive margin ceiling [m]
+    use_eso: true
+    use_safety_filter: true
+    sqp_iters_near_obs: 2
+    trajectory_type: "circle"        # Start with slow circle; switch to "figure8" after step-4 verification
+    traj_amp_x: 1.5                  # Conservative indoor Figure-8 x half-span [m]
+    traj_amp_y: 0.9                  # Conservative indoor Figure-8 y half-span [m]
+    traj_period: 30.0
+    circle_radius: 1.0
+    circle_speed: 0.35
+    body_radius: 0.16                # Verify against measured T3 circumradius [m]
+    v_max: 0.65
+    v_min: -0.35
+    omega_max: 1.5
+    a_max: 1.2
+    alpha_max: 2.8
+    tau_v: 0.08                      # [CALIBRATE] Must match aruco_ekf_node.tau_v from step-response test [s]
+    tau_omega: 0.08                  # [CALIBRATE] Must match aruco_ekf_node.tau_omega from step-response test [s]
+    pose_timeout_s: 0.25             # Hard watchdog timeout -> immediate /cmd_vel = 0 [s]
+    deadzone_v: 0.03                 # [CALIBRATE] Minimum |v| overcoming T3 static friction on test floor [m/s]
+    deadzone_omega: 0.06             # [CALIBRATE] Minimum |omega| overcoming T3 static turn friction [rad/s]

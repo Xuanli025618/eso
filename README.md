@@ -13,6 +13,7 @@ eso-cbf-nmpc-robot/
 ├── docs/                # 边干边学数学推导笔记、STAR 复试文档、踩坑手记
 ├── AGENTS.md            # 项目级协作与调试红线（跨对话自动加载）
 ├── PROJECT_STATE.md     # 动态交接班日志（冻结指标、排雷清单、下一步待办）
+├── ros2_ws/             # Phase 3 ROS 2 Jazzy 功能包（纯 Python 核心层 + 3 个薄节点 + RViz2/launch/CycloneDDS）
 └── outputs/             # 按实验分目录，内部统一按 tables / data / figures / animations 分离
     ├── phase1_baselines/
     └── phase2_frozen/
@@ -24,7 +25,7 @@ eso-cbf-nmpc-robot/
 # 1. 安装依赖（已使用 uv 创建 Python 3.12 虚拟环境）
 uv pip install --python .venv\Scripts\python.exe -e .
 
-# 2. 运行全部自动化测试（Phase 1 + Phase 2，共 17 项，含 ESO 收敛与 50 种子动障零碰撞验证）
+# 2. 运行全部自动化测试（Phase 1 + Phase 2 + Phase 3，共 23 项，含 50 种子零碰撞与脏数据 Sim2Real 压测）
 .venv\Scripts\python.exe -m pytest -v
 
 # 3. 运行 Phase 1 基线对比仿真（输出至 outputs/phase1_baselines/{figures,animations}/）
@@ -43,5 +44,5 @@ uv pip install --python .venv\Scripts\python.exe -e .
 ## 阶段进度
 - [x] **Phase 1**：工程初始化、差速模型与 MuJoCo 场景、PID / LTV-LQR / Pure-NMPC 基线对比
 - [x] **Phase 2**：离散 ESO 抗扰（含非匹配侧滑前馈）+ 初始锚定软 D-CBF + OSQP 实时加速（P99 < 5 ms）+ 双层非线性安全滤波 + 6 算法 × 4 工况 × 50 种子消融 & 10 张 IEEE 图 & MuJoCo 3D 闭环（已冻结）
-- [ ] **Phase 3**：ROS 2 Jazzy 与 T3 实车 Sim2Real 闭环
+- [x] **Phase 3（代码与离线验证）**：ROS 2 Jazzy 功能包 `eso_cbf_nmpc_ros2`、ArUco/EKF 抗野值融合、Alpha-Beta 动障追踪、双速率安全看门狗、RViz2 仿真替身、CycloneDDS 配置、实车联调手册与 6 项脏数据故障注入单测（待切 Ubuntu 24.04 编译录屏与实车联调）
 - [ ] **Phase 4**：Git 封存归档与 STAR 复试防穿帮资料整理

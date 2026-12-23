@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  CycloneDDS Unicast Profile for Cross-Machine / Cross-Version ROS 2 Communication
+  Host PC (Ubuntu 24.04 + ROS 2 Jazzy) <-> T3 Robot (Ubuntu 20.04/22.04 + ROS 2 Foxy/Humble)
+
+  Why Unicast (AllowMulticast=false)?
+  Campus / lab Wi-Fi routers frequently throttle, drop, or isolate UDP multicast discovery
+  packets, causing intermittent topic loss or >100 ms latency spikes. Explicit unicast peers
+  stabilize discovery and keep 50 Hz /odom, /imu, and /cmd_vel deterministic.
+
+  Prerequisites (on BOTH Host PC and T3):
+    sudo apt install ros-${ROS_DISTRO}-rmw-cyclonedds-cpp
+
+  Usage (add to ~/.bashrc or run before launching nodes on BOTH PC and T3):
+    export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+    export CYCLONEDDS_URI=file:///home/<user>/eso-cbf-nmpc-robot/ros2_ws/cyclonedds_jazzy_t3.xml
+    export ROS_DOMAIN_ID=42
+
+  Notes:
+  1. Replace 192.168.1.100 (Host PC) and 192.168.1.101 (T3 Robot) with your actual static IPs.
+  2. If a machine has multiple active NICs (e.g., Wi-Fi + Ethernet + docker0), replace `auto`
+     in <NetworkInterfaceAddress> with the exact interface name (e.g., wlan0, wlp0s20f3, eth0).
+  3. Keep PC and T3 system clocks synchronized (chrony / ntp) if using header timestamps.
+-->
+<CycloneDDS xmlns="https://cdds.io/config"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="https://cdds.io/config https://raw.githubusercontent.com/eclipse-cyclonedds/cyclonedds/master/etc/cyclonedds.xsd">
+  <Domain id="any">
+    <General>
+      <!-- Use `auto` for single-NIC machines, or pin to e.g. `wlan0` / `eth0` on multi-NIC hosts -->
+      <NetworkInterfaceAddress>auto</NetworkInterfaceAddress>
+      <!-- Disable UDP multicast to avoid Wi-Fi multicast storms and router filtering -->
+      <AllowMulticast>false</AllowMulticast>
+      <!-- Cap UDP payload below 64 KiB IPv4 datagram limit for reliable Wi-Fi delivery -->
+      <MaxMessageSize>65500B</MaxMessageSize>
+      <FragmentSize>4000B</FragmentSize>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>100</MaxAutoParticipantIndex>
+      <Peers>
+        <!-- Host PC running ROS 2 Jazzy (Ubuntu 24.04) — replace with actual PC IP -->
+        <Peer address="192.168.1.100"/>
+        <!-- T3 Robot onboard computer (ROS 2 Foxy / Humble) — replace with actual T3 IP -->
+        <Peer address="192.168.1.101"/>
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

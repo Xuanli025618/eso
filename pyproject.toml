@@ -23,5 +23,5 @@ build-backend = "setuptools.build_meta"
 include = ["sim_core*", "controllers*", "benchmarks*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "ros2_ws/src/eso_cbf_nmpc_ros2"]
 testpaths = ["tests"]
