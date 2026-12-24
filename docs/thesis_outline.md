@@ -75,7 +75,10 @@
 > **核心参考**：`ros2_ws/src/eso_cbf_nmpc_ros2/`、`docs/phase3_sim2real_guide.md`、`tests/test_phase3_ros2_core.py`
 - **5.1 零代码分叉 ROS 2 Jazzy 软件架构与双速率看门狗设计**：核心逻辑与通信胶水层解耦、`repo_bridge` 复用冻结算法、50 Hz EKF/看门狗 + 20 Hz 冻结 MPC 双速率解耦及节点/话题拓扑图（图 5-1）。
 - **5.2 俯视 ArUco 定位、抗野值 EKF 融合与 Alpha-Beta 动障追踪**：四点归一化 DLT 单应性标定、5 维 Joseph 形式 EKF 卡方+偏航双门限拒止机制、恒速 Alpha-Beta 滤波降噪 8× 原理。
-- **5.3 脏数据故障注入闭环与 Ubuntu RViz2 仿真验证**：汇报多故障并发（18% 滑移 + IMU 零偏 + 12% 丢帧 + 0.4 s 遮挡 + 180° 反光跳变 + 40 ms 延迟 + 30% $\tau$ 失配）下的零碰撞与看门狗急停实测（表 5-1）；附 Ubuntu 24.04 RViz2 实时绕障仿真截图（`[Ubuntu 实测截图槽位]`）。
+- **5.3 Ubuntu 24.04 + ROS 2 Jazzy 多节点实时闭环与延迟排雷验证**：
+  - 汇报 Windows 离线脏数据故障注入单测（23/23 `pytest` 全绿）及 **Ubuntu 24.04 + ROS 2 Jazzy 实机多节点联调**结果（表 5-1：`ros2_8scenarios_summary.csv`）；
+  - 剖析多节点异步通信总延迟 `60–75 ms` 诱发高带宽 LESO 画龙极限环的根因，展示引入时间对齐 Smith 预测补偿（`cmd_latency_comp_s`）+ `/imu` 事件同步发布 + 优先发 `/cmd_vel` 修复前后诊断对比（图 5-2：`ros2_delay_limit_cycle_{before,after}.png`）；
+  - 展示 `S1–S4 × Clean/Noisy` 8 组 50 Hz 实时闭环轨迹总览与 RViz2 实况拼图（图 5-3：`all4_scenarios_comparison.png`、图 5-4：`rviz2_8scenarios_contact_sheet.png`，配套 8 段录屏 `outputs/video/*.mp4`），并客观分析 `S3 Noisy` 极限脏数据下 `-1.9 cm` 估计净距所反映的感知误差边界。
 - **5.4 T3 实车平台搭建、参数辨识与场地实测 `[实车阶段回填槽位]`**
   - 5.4.1 T3 差速底盘、俯视 USB 相机与 CycloneDDS 单播跨机网络搭建（实车硬件实物图槽位）
   - 5.4.2 底层 `tau_v`/`tau_omega` 阶跃辨识、电机死区标定与四点单应标定误差表
@@ -110,8 +113,11 @@
 | **图 4-10** | MuJoCo 3D 湿滑侧推负载物理闭环轨迹与侧滑跟踪验证 | `outputs/phase2_frozen/figures/fig09_mujoco_physics_validation.{png,pdf}` | 4.5 |
 | **表 4-5** | MuJoCo 3D 物理引擎双轨迹（Circle / Figure-8）定量对比表 | `outputs/phase2_frozen/tables/phase2_mujoco_results.json` | 4.5 |
 | **图 5-1** | ROS 2 Jazzy 双速率节点与话题通信架构图 | 按 `docs/phase3_sim2real_guide.md` §1.2 绘制 | 5.1 |
-| **表 5-1** | ROS 2 脏数据故障注入测试与两项 Sim2Real 修复前后对比表 | `tests/test_phase3_ros2_core.py`、`docs/debugging_journal.md` | 5.3 |
-| **图 5-2** | Ubuntu 24.04 RViz2 动态避障仿真与 T3 实车场地测试图 | `[Ubuntu RViz2 截图 + T3 实车实验后回填]` | 5.3–5.4 |
+| **表 5-1** | Ubuntu 24.04 + ROS 2 Jazzy 8 组实时闭环实测汇总表（含 Clean/Noisy） | `outputs/phase3_ros2_ubuntu/tables/ros2_8scenarios_summary.csv` | 5.3 |
+| **图 5-2** | ROS 2 多节点异步延迟极限环修复前后 4 面板诊断对比 | `outputs/phase3_ros2_ubuntu/figures/ros2_delay_limit_cycle_{before,after}.png` | 5.3 |
+| **图 5-3** | ROS 2 Jazzy 全量 4 场景 × Clean/Noisy 闭环轨迹与净距总览 | `outputs/phase3_ros2_ubuntu/figures/all4_scenarios_comparison.png` | 5.3 |
+| **图 5-4** | Ubuntu 24.04 RViz2 8 组动态避障实况界面拼图（配套 8 段 MP4） | `outputs/phase3_ros2_ubuntu/figures/rviz2_8scenarios_contact_sheet.png`、`outputs/video/*.mp4` | 5.3 |
+| **图 5-5** | T3 实车硬件平台与场地实验曲线 | `[实车阶段回填槽位]` | 5.4 |
 
 > **矢量 PDF 导出提示**：`outputs/phase2_frozen/figures/fig01..fig10.pdf` 已全部在本地生成，LaTeX 排版可直接 `\includegraphics{fig01_s1_disturbed_tracking.pdf}`，Word 排版则直接插入同目录 300 DPI `.png` 即可。
 

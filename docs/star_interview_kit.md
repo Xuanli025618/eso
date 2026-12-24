@@ -1,7 +1,7 @@
 # 考研复试与答辩 STAR 实战工具包
 
 > **项目题目**：复杂干扰下移动机器人轨迹跟踪与动态避障的实时预测控制设计与实现  
-> **数据基准**：全部指标严格取自仓库冻结数据（`outputs/phase2_frozen/tables/`）与 Phase 3 ROS 2 自动化压测（23/23 `pytest` 全绿），**严禁虚构实车场地测试结果**（实车 T3 实验位已明确标注为下一阶段待回填）。
+> **数据基准**：全部指标严格取自仓库冻结数据（`outputs/phase2_frozen/tables/`）、Ubuntu 24.04 + ROS 2 Jazzy 8 组实机多节点闭环实测（`outputs/phase3_ros2_ubuntu/tables/ros2_8scenarios_summary.csv`）与 23/23 `pytest` 全绿测试，**严禁虚构 T3 实体硬件场地测试结果**（实车实验位已明确标注为待硬件到位后回填）。
 
 ---
 
@@ -11,12 +11,12 @@
 - **【情境与痛点 S/T】** 针对室内差速移动机器人在地面湿滑侧滑、变负载阻力与多动态障碍物横穿下的控制难题，解决传统 NMPC 遇非匹配侧滑稳态漂移、硬避障约束易递归不可行以及内点法求解慢（P99 `> 50 ms`）难以实时落地的三大痛点。
 - **【核心算法一：离散 LESO + 非匹配蟹行无偏补偿 A1】** 构建计及底层速度环滞后（$\tau_v=\tau_\omega=0.08\text{ s}$）的 5 维耦合动力学模型，推导基于精确 ZOH 与现时滤波极点配置（特征值 $\{a\beta,\beta\}\subset(0,1)$ 全带宽绝对稳定）的离散 LESO；通过 2D 中点法向投影解耦非匹配横向侧滑 $d_y$，并导出直角三角形蟹行平衡角 $\Delta\theta_{\text{crab}}=-\arcsin(d_y/v_r)$ 实现 Offset-Free MPC 目标修正。
 - **【核心算法二：鲁棒软 D-CBF + 零重建稀疏 OSQP A2】** 将 ESO 新息能量映射为快攻慢放自适应安全裕度（`0.08–0.14 m`），提出初始精确非线性锚定的全局保守软 D-CBF（独立松弛 + $L_1/L_2$ 精确罚函数）与 12 步/30 动作向量化非线性安全滤波器；采用恒定 Hessian 与固定 CSC 拓扑原地更新将 `189` 变量/`293` 约束 LTV-QP 压缩至 **均值 `1.80 ms`、P99 `4.68 ms`（`213.7 Hz`，相对 IPOPT 均值加速 `8.76×`、P99 加速 `11.16×`）**。
-- **【量化验证与 ROS 2 工程落地 A3/R】** 完成 6 算法 × 4 工况 × 50 种子（**1,200 次**零剔除）蒙特卡洛消融：S1 受扰跟踪稳态 RMSE 较 `Pure-NMPC` 下降 **81.6%**（`18.95 cm → 3.48 ± 0.73 cm`），S2/S3/S4 全部实现 **`0.0%` 碰撞率与 `100.0%` 可行率**；在 MuJoCo 3D 湿滑物理引擎（$\mu=0.24$ + `4.5 N` 侧推 + `+1.5 kg` 负载 + 双动障）下两类轨迹均零碰撞通过（侧滑估计相关系数 **`0.9815` / `0.9579`**）；完成零代码分叉的 ROS 2 Jazzy 双速率功能包（50 Hz ArUco/EKF 融合+看门狗 / 20 Hz 冻结 MPC）、Alpha-Beta 动障追踪与脏数据故障注入闭环压测（23/23 单测零 Warning 通过，具备一键切 Ubuntu RViz2 与 T3 实车联调条件）。
+- **【量化验证与 ROS 2 工程落地 A3/R】** 完成 6 算法 × 4 工况 × 50 种子（**1,200 次**零剔除）蒙特卡洛消融：S1 受扰跟踪稳态 RMSE 较 `Pure-NMPC` 下降 **81.6%**（`18.95 cm → 3.48 ± 0.73 cm`），S2/S3/S4 全部实现 **`0.0%` 碰撞率与 `100.0%` 可行率**；在 MuJoCo 3D 湿滑物理引擎（$\mu=0.24$ + `4.5 N` 侧推 + `+1.5 kg` 负载 + 双动障）下两类轨迹均零碰撞通过（侧滑估计相关系数 **`0.9815` / `0.9579`**）；完成零代码分叉的 **Ubuntu 24.04 + ROS 2 Jazzy** 多节点闭环部署（50 Hz 抗野值 EKF + Alpha-Beta 动障追踪 + 20 ms 急停看门狗 + 时间对齐 Smith 预测延迟补偿），在 `S1–S4 × Clean/Noisy` 共 8 组实时 RViz2 闭环中 `/cmd_vel` 稳跑 **`50.1–50.3 Hz`**、OSQP **`100%`** 可行并录制归档全部 8 段演示视频。
 
 ### 1.2 极简 3 行版（简历版面极紧时选用）
 - **抗扰与无偏跟踪**：设计全带宽稳定精确 ZOH 离散 LESO 与 2D 中点法向侧滑解耦，推导直角三角形蟹行角实现非匹配侧滑 Offset-Free MPC，S1 复合受扰稳态 RMSE 较 `Pure-NMPC` 降 **81.6%**（`3.48 cm`），MuJoCo 侧滑估计相关性达 **`0.9815`**。
 - **安全与实时加速**：提出初始精确非线性锚定全局软 D-CBF + 零重建稀疏 OSQP + 微秒级非线性安全滤波双层架构；2,000 步单核压测 P99 **`4.68 ms`（`213.7 Hz`，较 IPOPT 加速 `11.16×`）**，1,200 次蒙特卡洛消融 S2/S3/S4 全工况 **`0.0%` 碰撞 / `100%` 可行**。
-- **ROS 2 工程化部署**：开发零算法复制的 ROS 2 Jazzy 双速率功能包（5 维抗野值 EKF + Alpha-Beta 动障追踪 + 20 ms 急停看门狗 + CycloneDDS 配置），经打滑/掉帧/遮挡/40 ms 延迟/模型失配脏数据闭环压测验证并配齐 T3 实车标定手册。
+- **ROS 2 工程化实测**：开发零算法复制的 Ubuntu 24.04 + ROS 2 Jazzy 多节点功能包（抗野值 EKF + Alpha-Beta 动障追踪 + 时间对齐 Smith 延迟补偿 + 20 ms 急停看门狗），跑通 `S1–S4 × Clean/Noisy` 共 8 组 50 Hz 实时 RViz2 闭环与录屏并根治多节点延迟极限环。
 
 ---
 
@@ -36,8 +36,8 @@
 - **`[1:30–2:25] 硬核验证与排雷亮点`**  
   为了验证不是“调参巧合”，我做了 6 种算法、4 类工况、各 50 个随机种子共 **1,200 次**公平蒙特卡洛消融，0 种子剔除：无障受扰工况 S1 稳态误差从 `18.95 cm` 降到 **`3.48 cm`（下降 81.6%）**，强侧滑窄廊和动态横穿工况全部做到 **0 碰撞、100% 可行**。我还把整套冻结算法放进 MuJoCo 3D 湿滑物理引擎，在 $\mu=0.24$ 叠加 4.5 牛侧推、1.5 公斤负载和双动障下，Circle 工况里传统 LQR 和 Pure-NMPC 双双碰撞，Figure-8 工况里 LQR 也发生碰撞而 Pure-NMPC 出现求解不可行和近 40 毫秒尾部延迟；我的控制器在两条轨迹上都实现零碰撞、100% 可行，侧滑估计相关性高达 **0.98**。
 
-- **`[2:25–3:00] ROS 2 工程化与收尾`**  
-  目前我也已经把冻结算法零复制封装进了 ROS 2 Jazzy 功能包，配齐了 50 赫兹抗野值 EKF、Alpha-Beta 动障追踪、超时急停看门狗和 CycloneDDS 跨机配置，还专门写了包含轮速打滑、相机 0.4 秒遮挡、180 度反光跳变和 40 毫秒延迟的脏数据压测，提前抓出了差分测速放噪和双速率二次限斜率两个隐蔽的 Sim2Real 坑。下一步准备切到 Ubuntu 24.04 录 RViz2 仿真并接 T3 实体小车完成场地标定。我的汇报到此结束，请各位老师批评指正！
+- **`[2:25–3:00] ROS 2 工程化实测与收尾`**  
+  工程落地上，我把冻结算法零复制封装进了 Ubuntu 24.04 + ROS 2 Jazzy 功能包，配齐了 50 赫兹抗野值 EKF、Alpha-Beta 动障追踪、超时急停看门狗和 CycloneDDS 配置，并跑通了全部 4 类工况 Clean/Noisy 共 **8 组**实时 RViz2 闭环录屏。在多节点联调时，还真抓出了单进程测试抓不到的 60–75 毫秒异步延迟诱发高带宽 LESO 画龙极限环，通过时间对齐 Smith 预测补偿与事件同步发布彻底压平，`cmd_vel` 稳定在 **50.1–50.3 赫兹**、OSQP 100% 可行。目前这套软件栈已经配齐 4 步实车标定清单，未来有硬件场地即可直接上车。我的汇报到此结束，请各位老师批评指正！
 
 ---
 
@@ -53,7 +53,7 @@ To tackle these issues, I designed a unified **Discrete LESO + Robust Soft D-CBF
 
 Second, to guarantee safety without solver crashes, I mapped observer innovation energy into an adaptive safety margin and formulated an **exact-anchored soft discrete CBF**. By anchoring the supporting half-space to the exact initial clearance, global conservatism holds via the Cauchy-Schwarz inequality. Combined with independent L1/L2 slacks and a sub-millisecond vectorized nonlinear safety filter, the controller eliminates edge-case collisions. Using a constant Hessian and fixed-sparsity CSC updates in OSQP, 2,000-step single-core profiling achieves a **1.80 ms mean** and **4.68 ms P99 latency**—an **8.76× mean** and **11.16× P99 speedup** over Pure-NMPC.
 
-Across **1,200 fair Monte Carlo trials** with zero cherry-picking, steady-state RMSE drops by **81.6%** from 18.95 cm to **3.48 cm** in disturbed tracking, while all corridor and dynamic-crossing scenarios achieve **0% collision** and **100% feasibility**. Cross-model validation in the **MuJoCo 3D physics engine** confirms zero collisions under wet-floor slip, lateral pushes, and payload shifts, with **0.98** lateral-slip estimation correlation. Finally, I wrapped the frozen controller—without duplicating any math—into a dual-rate **ROS 2 Jazzy** package with outlier-rejecting EKF fusion, an Alpha-Beta obstacle tracker, and fault-injection Sim2Real tests, ready for Ubuntu RViz2 and physical T3 deployment. Thank you, and I welcome your questions!
+Across **1,200 fair Monte Carlo trials** with zero cherry-picking, steady-state RMSE drops by **81.6%** from 18.95 cm to **3.48 cm** in disturbed tracking, while all corridor and dynamic-crossing scenarios achieve **0% collision** and **100% feasibility**. Cross-model validation in the **MuJoCo 3D physics engine** confirms zero collisions under wet-floor slip, lateral pushes, and payload shifts, with **0.98** lateral-slip estimation correlation. Finally, I wrapped the frozen controller—without duplicating any math—into a dual-rate **ROS 2 Jazzy** stack on Ubuntu 24.04 with outlier-rejecting EKF fusion, an Alpha-Beta obstacle tracker, and time-aligned Smith latency compensation that eliminated an asynchronous multi-node delay limit cycle; across all 8 live clean/noisy RViz2 closed-loop scenarios, `/cmd_vel` held steady at **50.1–50.3 Hz** with **100%** OSQP feasibility. Thank you, and I welcome your questions!
 
 ---
 
@@ -68,7 +68,7 @@ Across **1,200 fair Monte Carlo trials** with zero cherry-picking, steady-state 
 | **P5** | 稀疏 OSQP 实时加速与等价性 | `n_z=189, n_con=293` 恒定 $P$ + 固定 CSC 原地更新；展示 `1.80 ms` 均值 / `4.68 ms` P99（`213.7 Hz`） | `fig08_solver_latency_boxplot.png` + `fig10_casadi_vs_osqp_equivalence.png` | 1–2 步 SQP 精度损失多少？踩过什么 OSQP 数值坑？（Q16, Q19, Q20） |
 | **P6** | 1,200 次公平蒙特卡洛消融 | 展示 S1 降 81.6%、S2/S3/S4 全工况 `0.0%` 碰撞 / `100%` 可行；逐层拆解 ESO / Soft D-CBF / Safety Filter 贡献 | `fig03_s2_slip_corridor_feasibility.png` + `fig04_s3_dynamic_avoidance_snapshots.png` + `fig06_monte_carlo_ablation_overview.png` | 为什么 LQR RMSE 只有 18 cm？为什么 PID+APF S3 也 0 碰撞？（Q3, Q22, Q23） |
 | **P7** | MuJoCo 3D 物理引擎跨模型验证 | 打破“自导自演”质疑：$\mu=0.24$ + `4.5 N` 推力 + `+1.5 kg` 负载下双轨迹零碰撞、侧滑窗 RMSE `0.13 cm`（10× 领先）、`r=0.9815` | `fig09_mujoco_physics_validation.png` + `phase2_mujoco_results.json` 精简表 | 为什么不用 $\mu=0.18$？（手算 $\mu m g$ 物理牵引极限！Q24） |
-| **P8** | ROS 2 Jazzy Sim2Real 与实车计划 | 零代码分叉架构、双速率（50 Hz EKF+看门狗 / 20 Hz 冻结 MPC）、脏数据压测抓出的 2 个真实坑与 4 步上车清单 | ROS 2 拓扑图 + 脏数据修复对比表 + `[Ubuntu RViz2 截图 / T3 实车预留槽位]` | 实车跑过吗？上真车最怕什么问题？（Q26–Q30） |
+| **P8** | ROS 2 Jazzy 实时闭环与延迟排雷 | 零代码分叉双速率部署（50.1–50.3 Hz `/cmd_vel`、`100%` 可行）；展示异步延迟诱发画龙极限环（Case 09）修复前后对比与 8 组 RViz2 录屏 | `ros2_delay_limit_cycle_{before,after}.png` + `rviz2_8scenarios_contact_sheet.png` + `outputs/video/*.mp4`（T3 实车预留位） | 实车跑过吗？ROS 2 多节点延迟怎么处理？`S3 Noisy` 为何出现 `-1.9 cm`？（Q26–Q30） |
 
 ---
 
@@ -77,6 +77,6 @@ Across **1,200 fair Monte Carlo trials** with zero cherry-picking, steady-state 
 1. **绝不隐瞒或美化 `LTV-LQR` 与 `PID+APF` 的数字**：`LTV-LQR` 在 S2/S3/S4 上 RMSE 仅 `18–21 cm` 是因为它**无避障模块、100% 穿障撞车**；`PID+APF` 在 S2/S3 虽然 0 碰撞，但被势场暴力弹飞（RMSE `188.66 / 148.88 cm`）且在 S4 撞车 `6.0%`。主动解释清楚，立刻显得科研功底扎实。
 2. **区分“2,000 步单核压测 P99 (`4.68 ms`)”与“S4 极端 4 动障 50 种子均值 P99 (`8.23 ms`)”**：两个数字出处不同（前者 `solver_profile_summary.csv`，后者 `ablation_summary.csv`），均远低于 20 Hz（`50 ms`）乃至 50 Hz（`20 ms`）实时上限，绝不混报。
 3. **说清 S2/S3/S4 的 SS-RMSE 为何比 S1（`3.48 cm`）大**：有障工况是相对“未避障名义 8 字轨迹”统计，绕障本身必须临时偏离 `0.4–1.0 m`，属于安全优先的合理绕行代价。
-4. **绝不编造“真车已经跑通”**：坦诚汇报“Phase 1–2 算法与 MuJoCo 3D 物理闭环已冻结、Phase 3 ROS 2 功能包与含延迟/打滑/丢帧/失配的脏数据压测已全部通过（23/23 `pytest` 全绿），下一步进 Ubuntu 24.04 跑 RViz2 仿真并按 4 步标定手册接 T3 实体小车”。
+4. **绝不编造“真车已经跑通”，也如实说明 Ubuntu 8 组实测的感知边界**：坦诚汇报“Phase 1–2 算法与 MuJoCo 3D 物理闭环已冻结，Ubuntu 24.04 + ROS 2 Jazzy 8 组实时 RViz2 闭环与 23/23 单测已全部跑通并录屏归档，实体 T3 硬件场地实验暂缓待后续条件具备上电”。同时注意 `ros2_8scenarios_summary.csv` 中 7/8 组保持严格正净距（`+3.7` 至 `+11.0 cm`），仅 `S3 Noisy` 在 0.4 s 黑屏叠加 `15 mm` 障碍噪点与 `11.4 mm` 轨迹抖动时出现 `-1.9 cm` 估计净距微侵，绝不笼统宣称 8 组全正。
 5. **白板推导切记口径一致**：代码里用的是**当前步滤波型（Current-Step Filtering）离散 LESO**（增益 $l_1=1-\beta^2,\, l_2=(1-\beta)(1-a\beta)/g$，极点 $\{a\beta, \beta\}$）而非连续型 $2\omega_o, \omega_o^2$；D-CBF 用的是**初始精确非线性锚定单侧约束**而非双侧线性化。
-6. **只讲真踩过的坑**：复试最容易露馅的是瞎编调试经历。直接用 [debugging_journal.md](debugging_journal.md) 里的 8 个真实排雷案例（OSQP Ruiz 缩放与条件数、两段式 D-CBF 负右端穿障、MuJoCo $\mu m g$ 物理极限、Phase 3 差分测速放噪 42× 与双速率二次限斜率滞后），每个都有仓库代码和量化数据背书。
+6. **只讲真踩过的坑**：复试最容易露馅的是瞎编调试经历。直接用 [debugging_journal.md](debugging_journal.md) 里的 **9 个真实排雷案例**（OSQP Ruiz 缩放与条件数、两段式 D-CBF 负右端穿障、MuJoCo $\mu m g$ 物理极限、Phase 3 差分测速放噪 42×、双速率二次限斜率滞后，以及 Ubuntu 多节点异步延迟极限环 Case 09），每个都有仓库代码、对比图和量化数据背书。

@@ -16,7 +16,9 @@ eso-cbf-nmpc-robot/
 ├── ros2_ws/             # Phase 3 ROS 2 Jazzy 功能包（纯 Python 核心层 + 3 个薄节点 + RViz2/launch/CycloneDDS）
 └── outputs/             # 按实验分目录，内部统一按 tables / data / figures / animations 分离
     ├── phase1_baselines/
-    └── phase2_frozen/
+    ├── phase2_frozen/
+    ├── phase3_ros2_ubuntu/  # Ubuntu 24.04 + ROS 2 Jazzy 8 组实时闭环实测图与汇总 CSV
+    └── video/               # 8 段 Ubuntu RViz2 实况录屏（S1–S4 × clean/noisy MP4）
 ```
 
 ## 快速开始（Windows / Ubuntu 24.04 通用）
@@ -44,5 +46,5 @@ uv pip install --python .venv\Scripts\python.exe -e .
 ## 阶段进度
 - [x] **Phase 1**：工程初始化、差速模型与 MuJoCo 场景、PID / LTV-LQR / Pure-NMPC 基线对比
 - [x] **Phase 2**：离散 ESO 抗扰（含非匹配侧滑前馈）+ 初始锚定软 D-CBF + OSQP 实时加速（P99 < 5 ms）+ 双层非线性安全滤波 + 6 算法 × 4 工况 × 50 种子消融 & 10 张 IEEE 图 & MuJoCo 3D 闭环（已冻结）
-- [x] **Phase 3（代码与离线验证）**：ROS 2 Jazzy 功能包 `eso_cbf_nmpc_ros2`、ArUco/EKF 抗野值融合、Alpha-Beta 动障追踪、双速率安全看门狗、RViz2 仿真替身、CycloneDDS 配置、实车联调手册与 6 项脏数据故障注入单测（待切 Ubuntu 24.04 编译录屏与实车联调）
+- [x] **Phase 3（Ubuntu 24.04 + ROS 2 Jazzy 全链路实测完成）**：ROS 2 Jazzy 功能包 `eso_cbf_nmpc_ros2`、ArUco/EKF 抗野值融合、Alpha-Beta 动障追踪、Smith 预测延迟补偿、双速率安全看门狗、8 组 RViz2 实时闭环录屏（`outputs/video/`）、对比诊断图（`outputs/phase3_ros2_ubuntu/`）与实车标定手册（实体 T3 硬件实测暂缓预留）
 - [x] **Phase 4（已收官）**：考研复试 STAR 工具包（[star_interview_kit.md](docs/star_interview_kit.md)）、30 道教授深挖问答（[professor_qa_30.md](docs/professor_qa_30.md)）、毕设论文提纲与资产映射（[thesis_outline.md](docs/thesis_outline.md)）、工程排雷手记（[debugging_journal.md](docs/debugging_journal.md)）及 10 张 IEEE 矢量 PDF 图本地批量导出

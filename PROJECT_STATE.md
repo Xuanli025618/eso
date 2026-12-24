@@ -1,6 +1,6 @@
 # PROJECT_STATE — 项目状态与跨对话交接本
 
-> **最后更新**：2026-12-24（Phase 4 复试 STAR / 30 问 / 毕设提纲 / 排雷手记 & 10 张矢量 PDF 全部收官）  
+> **最后更新**：2026-12-24（Phase 1–4 全面收官：含 Ubuntu 24.04 + ROS 2 Jazzy 8 组实机录屏、Case 09 排雷及全套复试/毕设资料同步）  
 > **目标**：《复杂干扰下移动机器人轨迹跟踪与动态避障的实时预测控制设计与实现》（2028 控制工程考研复试 STAR 核心项目 + 本科毕业设计）  
 > **硬件路线**：T3 集成开源 ROS 2 差速小车（2200–3200 元）+ 俯视 USB 相机 ArUco 真值追踪；实车阶段切 Ubuntu 24.04 双系统 + ROS 2 Jazzy + `rmw_cyclonedds_cpp`。
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **Phase 1** | 已完成 | `a57f8db` | 差速 3D/5D 模型、8 字/圆轨迹、MuJoCo 3D 场景、PID/LTV-LQR/Pure-NMPC 基线、`docs/phase1_math_notes.md` |
 | **Phase 2** | **已冻结** | `v0.2-phase2-frozen` | 离散 LESO（匹配+非匹配侧滑）+ 初始锚定软 D-CBF + 稀疏 OSQP 实时求解（P99 < 5 ms）+ 双层非线性安全滤波 + 1200 次蒙特卡洛消融 + 2000 步压测 + MuJoCo 3D 闭环 + 10 张 IEEE 图 + 已核查 `docs/phase2_math_notes.md` |
-| **Phase 3** | **Ubuntu 24.04 + ROS 2 Jazzy 实机验证与录屏完成**（待 T3 实体小车实测） | `80d611c` → 本次提交 | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项脏数据单测 + 8 组 RViz2 实况录屏 `outputs/video/`） |
+| **Phase 3** | **Ubuntu 24.04 + ROS 2 Jazzy 实机验证与录屏完成**（待 T3 实体小车实测） | `8de8845` | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + Smith 延迟补偿 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项脏数据单测 + 8 组 RViz2 实况录屏 `outputs/video/`） |
 | **Phase 4** | **已收官**（经只读代理核对通过） | `v0.4-phase4-complete` | `docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md` + 10 张本地矢量 PDF 论文图（`outputs/phase2_frozen/figures/fig01..fig10.pdf`） |
 
 ---

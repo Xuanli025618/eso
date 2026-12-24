@@ -174,12 +174,12 @@
 - **代码与数据锚点**：`ros2_ws/src/eso_cbf_nmpc_ros2/eso_cbf_nmpc_ros2/core/obstacle_tracker.py`、`docs/debugging_journal.md` Case 07。
 - **防翻车提示**：如果追问“为什么不用卡尔曼滤波追踪障碍物”，答：固定采样周期恒速模型的稳态卡尔曼滤波在数学上就等价于 Alpha-Beta 滤波，计算更轻且仅 2 个直观旋钮。
 
-### Q29：Phase 3 脏数据测试里抓出的第二个坑“双速率二次限斜率滞后”是什么原理？
-- **核心答法**：冻结的 20 Hz MPC 已经把单步指令变化严格限在 $a_{\max}\cdot 0.05 = 0.075\text{ m/s}$ 以内；但我们最初在 50 Hz 看门狗里用了相同的 `a_max` 按 `0.02 s` 截断（每拍只放行 `0.03 m/s`），结果每一拍合法的 MPC 紧急避障指令都被硬生生切成 3 拍阶梯波，凭空叠加了 **~25 ms 滞后**，再叠上 `40 ms` 通信延迟和 `30%` 时间常数失配，直接把 5 种子测试从 `0/5` 撞障打成 `4/5` 撞障。修复很简单：在 `to_watchdog_config()` 中把看门狗单拍保护天花板按双速率比 `mpc_dt / pub_dt` 放宽，合法 20 Hz 指令首拍直通零滞后，异常越界尖峰照样拦死，碰撞率立刻回归 **`0/5`**。
-- **代码与数据锚点**：`ros2_ws/src/eso_cbf_nmpc_ros2/eso_cbf_nmpc_ros2/core/config_models.py`、`docs/debugging_journal.md` Case 08。
-- **防翻车提示**：强调这是通过**分层故障注入压测**提前抓到的工程 bug，而不是事后调参数碰运气。
+### Q29：你在 ROS 2 双速率与 Ubuntu 多节点联调里抓出的“二次限斜率滞后”和“异步延迟画龙极限环”分别是什么原理？
+- **核心答法**：这两个坑层层递进：（1）**离线双速率二次限斜率滞后（Case 08）**——冻结 20 Hz MPC 已限好 `a_max * 0.05 = 0.075 m/s`，若 50 Hz 看门狗再按同值 `a_max * 0.02` 截断，会把合法单步指令切成 3 拍阶梯波叠加 ~25 ms 滞后，导致 5 种子脏数据碰撞 `4/5`；按双速率比 `mpc_dt / pub_dt` 放宽单拍保护上限后立刻归零（`0/5`）；（2）**Ubuntu 真实多节点延迟极限环（Case 09）**——3 个独立 ROS 2 节点异步定时排队额外吃掉 `20–35 ms`，叠 `40 ms` 延迟使总滞后达 `60–75 ms`，高带宽冻结 LESO（`omega_o=16`）误把延迟当巨幅反相扰动（`d_w` 飙至 `±5.2 rad/s²`）诱发画龙；我们在 `ros2_ws/` 内加入**时间对齐标称 Smith 预测器**（`cmd_latency_comp_s`）+ `/imu` 事件同步发布 + 优先发 `/cmd_vel` 再序列化 RViz2，将 `d_w` 压回 `[-1.02, +1.89]`、倒车率从 `17.3%` 砍半至 `7.4%`，全程不动冻结算法一行代码。
+- **代码与数据锚点**：`ros2_ws/src/eso_cbf_nmpc_ros2/eso_cbf_nmpc_ros2/core/{config_models,controller_runtime}.py`、`outputs/phase3_ros2_ubuntu/figures/ros2_delay_limit_cycle_{before,after}.png`、`docs/debugging_journal.md` Case 08 & 09。
+- **防翻车提示**：如实说明 `ros2_8scenarios_summary.csv` 中 7/8 组保持正净距（`+3.7` 至 `+11.0 cm`），仅 `S3 Noisy` 在 0.4 s 遮挡叠 `15 mm` 噪点时出现 `-1.9 cm` 估计微侵，展现严谨态度。
 
 ### Q30：你们现在实车硬件跑过吗？下一步上 T3 实体小车你最担心哪 3 个问题，打算怎么排查？
-- **核心答法**：**坦诚汇报现状**：目前算法与 MuJoCo 3D 物理闭环已冻结验证，ROS 2 Jazzy 功能包、虚拟小车节点、RViz2/CycloneDDS 配置及含延迟/打滑/丢帧/失配的离线压测已全部通过（23/23 `pytest` 全绿），**实体 T3 小车场地实测尚未上电开展**。上真车最担心也已做好预案的 3 个问题：（1）**电机静摩擦死区与真实 $\tau_v/\tau_\omega$ 偏差**——先架空轮子测极性与急停，再落地做 0.01 m/s 步进测死区（写入 `deadzone_v`）和阶跃响应辨识 `tau_v`；（2）**俯视光照反光与标定误差**——关自动对焦/曝光，用 `compute_planar_homography` 确保四点标定 RMS `< 15 mm`，靠 EKF 卡方+偏航门限拦反光跳变；（3）**跨机 Wi-Fi 抖动与组播丢包**——已配好 `rmw_cyclonedds_cpp` 单播 XML 与 `0.25 s` 超时断流自动归零看门狗 + 话题软急停 `/eso_cbf/estop`。
-- **代码与数据锚点**：`docs/phase3_sim2real_guide.md`、`ros2_ws/cyclonedds_jazzy_t3.xml`、`ros2_ws/src/eso_cbf_nmpc_ros2/config/t3_real_params.yaml`。
-- **防翻车提示**：**绝对不要吹牛说“已经跑过真车”**！坦诚进度 + 展示完备的实车预案与标定手册，在复试中反而最显真诚和工程素养。
+- **核心答法**：**坦诚汇报现状**：目前算法与 MuJoCo 3D 物理闭环已冻结验证，**Ubuntu 24.04 + ROS 2 Jazzy 全链路多节点实测（8 组 Clean/Noisy 录屏、50.1–50.3 Hz `/cmd_vel`、100% OSQP 可行与 E-Stop 急停）及 23/23 `pytest` 单测均已跑通归档**，**实体 T3 小车场地硬件实验暂未上电**。上真车最担心也已做好预案的 3 个问题：（1）**电机静摩擦死区与真实 $\tau_v/\tau_\omega$ 偏差**——先架空轮子测极性与急停，再落地做 0.01 m/s 步进测死区（写入 `deadzone_v`）和阶跃响应辨识 `tau_v`；（2）**俯视光照反光与标定误差**——关自动对焦/曝光，用 `compute_planar_homography` 确保四点标定 RMS `< 15 mm`，靠 EKF 卡方+偏航门限拦反光跳变；（3）**跨机 Wi-Fi 抖动与异步延迟**——已配好 `rmw_cyclonedds_cpp` 单播 XML、`cmd_latency_comp_s` Smith 延迟补偿与 `0.25 s` 超时断流自动归零看门狗 + 话题软急停 `/eso_cbf/estop`。
+- **代码与数据锚点**：`docs/phase3_sim2real_guide.md`、`ros2_ws/cyclonedds_jazzy_t3.xml`、`ros2_ws/src/eso_cbf_nmpc_ros2/config/t3_real_params.yaml`、`outputs/video/`。
+- **防翻车提示**：**绝对不要吹牛说“已经跑过真车”**！坦诚汇报已做到 Ubuntu 真 ROS 2 多节点闭环 + 完备实车预案，反而最显真诚和工程素养。
