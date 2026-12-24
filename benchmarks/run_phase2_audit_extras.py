@@ -66,6 +66,9 @@ def _run_osqp_trial(
         dtype=float,
     )
     curve_xy = _dense_curve_xy(scen.trajectory)
+    wps = [scen.trajectory.sample(t_wp).pose[:2] for t_wp in (3.0, 9.0, 15.0, 21.0)]
+    wp_idx = 0
+    wp_tol_m = 0.65
     n_steps = int(round(scen.duration / dt))
     ss_idx = int(round(2.5 / dt))
 
@@ -112,6 +115,9 @@ def _run_osqp_trial(
         us[k] = out.u
         if zs is not None:
             zs[k] = z
+
+        if wp_idx < len(wps) and float(np.linalg.norm(z[:2] - wps[wp_idx])) <= wp_tol_m:
+            wp_idx += 1
 
         z = rk4_step_perturbed(z, out.u, dt, params, d=scen.disturbance_at(t))
 
@@ -164,6 +170,8 @@ def _run_osqp_trial(
         "final_cte_cm": final_cte_cm,
         "final_time_err_cm": final_time_err_cm,
         "task_completed": task_completed,
+        "seq_waypoints": wp_idx,
+        "seq_wp_all4": (not collided) and (wp_idx == 4),
         "solved_exact": status_counts["solved_exact"],
         "solved_inaccurate": status_counts["solved_inaccurate"],
         "max_iter_accepted": status_counts["max_iter_accepted"],
@@ -211,8 +219,11 @@ def main() -> None:
                         "n_trials": int(r["n_trials"]),
                         "total_steps": int(r["total_steps"]),
                         "solved_exact": int(r["solved_exact"]),
+                        "exact_conv_pct": round(100.0 * int(r["solved_exact"]) / int(r["total_steps"]), 3),
                         "solved_inaccurate": int(r["solved_inaccurate"]),
-                        "strict_converged_pct": float(r["strict_converged_pct"]),
+                        "conv_incl_inacc_pct": round(
+                            100.0 * (int(r["solved_exact"]) + int(r["solved_inaccurate"])) / int(r["total_steps"]), 3
+                        ),
                         "max_iter_accepted": int(r["max_iter_accepted"]),
                         "max_iter_accepted_pct": float(r["max_iter_accepted_pct"]),
                         "fallback_steps": int(r["fallback_steps"]),
@@ -221,6 +232,10 @@ def main() -> None:
                         "collision_rate_pct": float(r["collision_rate_pct"]),
                     }
                 )
+        with status_csv.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(status_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(status_rows)
         with s3_csv.open("r", encoding="utf-8") as f:
             for r in csv.DictReader(f):
                 s3_rows.append(
@@ -270,8 +285,9 @@ def main() -> None:
                     "n_trials": args.trials,
                     "total_steps": tot_steps,
                     "solved_exact": c_exact,
+                    "exact_conv_pct": round(100.0 * c_exact / tot_steps, 3),
                     "solved_inaccurate": c_inacc,
-                    "strict_converged_pct": round(100.0 * (c_exact + c_inacc) / tot_steps, 3),
+                    "conv_incl_inacc_pct": round(100.0 * (c_exact + c_inacc) / tot_steps, 3),
                     "max_iter_accepted": c_maxit,
                     "max_iter_accepted_pct": round(100.0 * c_maxit / tot_steps, 3),
                     "fallback_steps": c_fb,
@@ -298,6 +314,8 @@ def main() -> None:
             "final_cte_cm",
             "final_time_err_cm",
             "task_completed",
+            "seq_waypoints",
+            "seq_wp_all4",
             "solved_exact",
             "solved_inaccurate",
             "max_iter_accepted",
@@ -355,10 +373,10 @@ def main() -> None:
         writer.writerows(eso_ablation_rows)
 
     # Print clear summary
-    print("=== 1) Honest 4-Way OSQP Solver Status Breakdown (200 trials) ===")
+    print("=== 1) Honest 4-Way OSQP Solver Status Breakdown (200 trials, per control step) ===")
     for sr in status_rows:
         print(
-            f"  {sr['scenario']:22s} | strict_conv={sr['strict_converged_pct']:6.2f}% "
+            f"  {sr['scenario']:22s} | exact={sr['exact_conv_pct']:6.2f}% | incl_inacc={sr['conv_incl_inacc_pct']:6.2f}% "
             f"(exact={sr['solved_exact']}, inacc={sr['solved_inaccurate']}) | "
             f"max_iter_acc={sr['max_iter_accepted']:3d} ({sr['max_iter_accepted_pct']:.2f}%) | "
             f"fallback={sr['fallback_steps']} ({sr['fallback_pct']:.2f}%) | coll={sr['collision_count']}"
@@ -477,8 +495,8 @@ def main() -> None:
     ax.bar(x_pos, maxit_pct, width=0.55, bottom=b2, color="#ff7f0e", label="Max-Iter Accepted (status=7, res<0.15)")
     ax.bar(x_pos, fb_pct, width=0.55, bottom=b2 + np.array(maxit_pct), color="#d62728", label="Emergency Fallback (0.00%)")
     for i, r in enumerate(status_rows):
-        ax.text(i, 96.2, f"Conv:\n{r['strict_converged_pct']:.1f}%\nFB:{r['fallback_steps']}", ha="center", va="top",
-                fontsize=7.8, color="white", fontweight="bold")
+        ax.text(i, 96.2, f"Exact:\n{r['exact_conv_pct']:.1f}%\nFB:{r['fallback_steps']}", ha="center", va="top",
+                fontsize=7.6, color="white", fontweight="bold")
     ax.set_xticks(x_pos)
     ax.set_xticklabels(scens_short)
     ax.set_ylim(88.0, 101.2)

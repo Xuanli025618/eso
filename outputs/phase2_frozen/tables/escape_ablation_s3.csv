@@ -1,0 +1,5 @@
+scenario,group,mode,n_trials,collision_count,collision_rate_pct,min_clearance_m_min,time_rmse_cm_mean,time_rmse_cm_median,spatial_cte_cm_mean,spatial_cte_cm_median,herding_s_mean,herding_ge2s_count,seq_wp4_count,seq_wp4_rate_pct,recovered_count,recovery_time_s_median,exact_conv_pct,conv_incl_inacc_pct,max_iter_acc_pct,fallback_steps,escape_active_pct,single_core_mean_ms,single_core_p99_ms
+S3_dynamic_crossing,A: Baseline (none),none,50,0,0.0,0.0057,87.71,67.27,29.83,22.92,2.02,18,26,52.0,44,0.93,96.638,99.467,0.533,0,0.0,2.1,4.625
+S3_dynamic_crossing,B: Fixed Tangent,fixed_tangent,50,0,0.0,0.0057,81.39,68.55,27.61,22.77,1.64,18,29,58.0,44,0.98,95.929,99.321,0.679,0,6.78,2.159,4.895
+S3_dynamic_crossing,C: ESO Adaptive,eso_adaptive,50,0,0.0,0.0057,79.75,69.81,27.45,23.45,1.58,15,23,46.0,42,0.98,96.621,99.35,0.65,0,6.17,2.144,4.727
+S3_dynamic_crossing,D: ESO Multi-Topo,eso_multitopo,50,0,0.0,0.0057,78.79,69.81,26.51,22.85,1.5,13,29,58.0,40,0.85,96.625,99.467,0.533,0,5.8,2.105,4.873

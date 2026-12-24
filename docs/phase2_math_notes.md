@@ -253,6 +253,30 @@ $$\theta_{k+1} = \theta_k + a_{24}\omega_k + b_{21}(\omega_{\text{cmd},k} + \tau
 ### 4.5 评测基准公平性规范（确定性场景构建，零剔除）
 为了保证全部 6 组控制器（含 CasADi 非线性基线）在**完全同一份冻结种子集（`seed = 0..49`，0 个种子事后剔除）**上公平竞争，`sim_core/scenarios.py` 的 `_cross_tangent_obstacle` 在场景构造阶段即采用统一的确定性几何约束：自动校核新障碍在起步窗口 $t \in [0, 2.5]\text{ s}$ 与起点保持 $> 1.0\text{ m}$ 净距、且与已有障碍全过程保持 $> 0.55\text{ m}$ 表面间距，避免“出生压车”或双障重叠重合的伪物理死局。
 
+### 4.6 ESO 引导事件触发主动脱困与多拓扑选择（破除非匹配侧滑共振挟持）
+在动态横穿工况（如 `S3_dynamic_crossing` `Seed 17`）的单帧分析中发现：短视野（MPC 预测 $0.8\text{ s}$ / D-CBF 约束 $0.6\text{ s}$）局部避障在**非匹配横向侧滑 $d_y$** 参与时会触发一类极具迷惑性的伪平衡锁死——**横向侧滑共振挟持（Lateral-Slip Resonance Locking / Obstacle Herding）**。
+
+#### 1. 挟持锁死的精确运动学机理
+考察小车受横向侧滑 $d_y$ 作用的 2D 地面速度：
+
+$$\dot{p}_x = v\cos\theta - d_y\sin\theta, \qquad \dot{p}_y = v\sin\theta + d_y\cos\theta$$
+
+当动态障碍物以速度 $\mathbf{v}_o = [v_{ox}, v_{oy}]^\top$ 横向逼近，而局部 D-CBF 为避碰将车头压至近似垂直于障碍速度（例如 `Seed 17` 在 $t=5.0\text{ s}$ 时 $\theta = -90.14^\circ \implies \cos\theta \approx 0,\, \sin\theta \approx -1$）且纵速压近零（$v \approx 0$）时：
+1. **侧滑与障碍同速共振**：$\dot{p}_x \approx -d_y\sin\theta = +d_y \approx v_{ox}$（`Seed 17` 中 $d_y = +0.2136\text{ m/s} \approx v_{ox} = +0.1985\text{ m/s}$），小车被侧滑“水平拖行”与障碍保持几乎恒定的相对方位角（相对角速度 $\dot{\phi} \approx 0$）；
+2. **纵速通道水平控制权丧失**：因 $\cos\theta \approx 0$，纵向指令 $v$ 对摆脱水平挟持毫无作用；而在 $0.6\text{ s}$ 局部视野内，车头试图右转或左转都会短期触发 D-CBF 净距下降惩罚，从而在保持 `+12..15 cm` 安全净距的同时被障碍持续顶推长达 `10.4 s`。
+
+#### 2. ESO 真实地速停滞检测与物理不变式
+设小车相对最近障碍的位置矢量为 $\mathbf{r} = p - o$，利用离散 LESO 实时估计的非匹配侧滑 $\hat{d}_y$ 构造**真实地面速度估计**：
+
+$$\hat{\mathbf{v}}_r = \begin{bmatrix} v\cos\theta - \hat{d}_y\sin\theta \\ v\sin\theta + \hat{d}_y\cos\theta \end{bmatrix}, \qquad \dot{\phi} = \frac{r_x(\hat{v}_{r,y} - v_{o,y}) - r_y(\hat{v}_{r,x} - v_{o,x})}{\|\mathbf{r}\|_2^2}$$
+
+只有当物理不变式满足——最近障碍为**主动推进的动态障碍**（$\|\mathbf{v}_o\|_2 \ge 0.08\text{ m/s}$ 且 $\mathbf{e}_r^\top \mathbf{v}_o \ge 0.03\text{ m/s}$，从物理机理上彻底杜绝静态窄廊 `S2` 误触发），同时在 `0.50 s` 滑动窗内近障（净距 $\le 0.27\text{ m}$）、相对方位停滞（方位跨度 $< 9^\circ$ 或 $|\dot{\phi}| < 0.24\text{ rad/s}$）且跟踪误差持续增长时，才事件触发脱困规划（`controllers/active_escape.py` 中的 `ESOActiveEscapePlanner`）。
+
+#### 3. 1.6 s 扰动感知 8 拓扑评估与安全优先退让层
+- **8 拓扑严格外向原语**：在事件触发瞬间（或每 `replan_interval = 8` 步重规划），沿逆时针/顺时针两侧（$\sigma \in \{+1,-1\}$）各构造 4 类严格保持正外向径向分量（$+0.14\text{–}0.38\,\mathbf{e}_r$，绝不向障碍内侧俯冲）的脱困原语：`tan_tight`（紧切向绕行）、`tan_wide`（宽外向切弧）、`pivot_sprint`（先转头恢复 $\cos\theta$ 控制权再冲刺）与 `rev_sprint`（短倒车 `0.20 s` 旋头再绕行）；
+- **带 $\hat{d}$ 向量化 $1.6\text{ s}$ 前推与移位复用**：将 8 条候选序列在单次 NumPy 向量化辛普森/ZOH 推演中携带完整 ESO 扰动 $\hat{d} = [\hat{d}_v, \hat{d}_\omega, \hat{d}_y]^\top$ 前推 $K_{\text{esc}} = 32$ 步（`1.6 s`），综合所有障碍最小净距、绕行角进展 $|\Delta\phi|$、切入障碍尾流（$-\mathbf{r}_{\text{end}}^\top \hat{\mathbf{v}}_o$）与参考回归距离择优，并缓存复用、逐拍移位执行（避免滚动时域在 `k=0` 倒车处停滞，同时将单核延迟增量压在 `< 0.2 ms`）；
+- **安全绝对优先退让（Safety-Priority Yield & Multi-Obstacle Pinch Guard）**：脱困模块**仅**作为上层参考与 SQP 初值引导（`blend_alpha = 0.76`），底层全部初始锚定软 D-CBF 约束与 30 动作精确非线性安全滤波器 **100% 保持开启**；一旦最近净距 $< 5.5\text{ cm}$、最佳候选 $1.6\text{ s}$ 最小净距 $< 3.0\text{ cm}$ 或处于多障双侧夹击（次近障净距 $< 0.45\text{ m}$），立刻交还控制权给核心安全 MPC。默认值 `escape_mode="none"` 与冻结 Phase 2 基线保持位级一致。
+
 ---
 
 ## 5. 核心理论常见问题辨析（FAQ）

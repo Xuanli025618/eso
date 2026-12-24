@@ -30,6 +30,7 @@ import osqp
 from sim_core.robot_model import RobotParams, clip_control, wrap_angle
 from controllers.baselines import ControlOutput
 from controllers.eso_observer import DiscreteLESO, compute_disturbance_compensated_target
+from controllers.active_escape import ESOActiveEscapePlanner
 
 
 class ESOCBFLTVMPCController:
@@ -57,6 +58,7 @@ class ESOCBFLTVMPCController:
         use_eso: bool = True,
         use_safety_filter: bool = True,
         sqp_iters_near_obs: int = 2,
+        escape_mode: str = "none",
     ) -> None:
         self.dt = float(dt)
         self.N = int(horizon)
@@ -75,6 +77,13 @@ class ESOCBFLTVMPCController:
         self.use_eso = bool(use_eso)
         self.use_safety_filter = bool(use_safety_filter)
         self.sqp_iters_near_obs = int(max(1, sqp_iters_near_obs))
+        self.escape_mode = str(escape_mode)
+        self.escape_planner = ESOActiveEscapePlanner(
+            mode=self.escape_mode,
+            dt=self.dt,
+            horizon=self.N,
+            params=self.params,
+        )
 
         self.eso = DiscreteLESO(
             dt=self.dt,
@@ -138,6 +147,7 @@ class ESOCBFLTVMPCController:
 
     def reset(self) -> None:
         self.eso.reset()
+        self.escape_planner.reset()
         self._u_prev = np.zeros(2, dtype=float)
         self._warm_u = None
         self._warm_z = None
@@ -908,11 +918,32 @@ class ESOCBFLTVMPCController:
                 min_obs_clear = min(min_obs_clear, cur_clear)
                 min_pred_clear = min(min_pred_clear, score)
 
-        # 4) Anti-deadlock curved/reverse SQP seed when rollout threatens obstacles
-        x_bar, u_bar = self._refine_initial_rollout_for_obstacles(x0, x_bar, u_bar, d_hat, x_ref_5, obs_preds, margin)
+        # 4) Event-triggered ESO active escape (disabled by default: escape_mode="none")
+        esc_guide = self.escape_planner.evaluate(
+            x0=x0,
+            u_prev=self._u_prev,
+            d_hat=d_hat,
+            ref_poses=rp_use,
+            obstacles=obstacles,
+            safety_margin=margin,
+        )
+        u_ref_use = comp_ctrls
+        if esc_guide.active and esc_guide.x_guide is not None and esc_guide.u_guide is not None:
+            # Align SQP linearization seed & smoothly blend reference toward chosen escape topology;
+            # all D-CBF safety constraints and the nonlinear safety filter remain 100% active.
+            x_bar = esc_guide.x_guide
+            u_bar = esc_guide.u_guide
+            x_g = esc_guide.x_guide.copy()
+            x_g[:, 2] = self._unwrap_ref_headings(float(x0[2]), x_g[:, :3])[:, 2]
+            a_esc = esc_guide.blend_alpha
+            x_ref_5 = (1.0 - a_esc) * x_ref_5 + a_esc * x_g
+            u_ref_use = (1.0 - a_esc) * comp_ctrls + a_esc * esc_guide.u_guide
+        else:
+            # Anti-deadlock curved/reverse SQP seed when rollout threatens obstacles
+            x_bar, u_bar = self._refine_initial_rollout_for_obstacles(x0, x_bar, u_bar, d_hat, x_ref_5, obs_preds, margin)
 
         # 5) Adaptive SQP iterations: 1 in free space, 2 near obstacles
-        n_iters = self.sqp_iters_near_obs if min_pred_clear < 0.85 else 1
+        n_iters = self.sqp_iters_near_obs if (min_pred_clear < 0.85 or esc_guide.active) else 1
 
         feasible = False
         solver_status = "fallback"
@@ -926,7 +957,7 @@ class ESOCBFLTVMPCController:
                 u_bar=u_bar,
                 d_hat=d_hat,
                 x_ref_5=x_ref_5,
-                u_ref=comp_ctrls,
+                u_ref=u_ref_use,
                 obs_preds=obs_preds,
                 safety_margin=margin,
             )

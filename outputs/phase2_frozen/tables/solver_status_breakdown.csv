@@ -1,5 +1,5 @@
-scenario,n_trials,total_steps,solved_exact,solved_inaccurate,strict_converged_pct,max_iter_accepted,max_iter_accepted_pct,fallback_steps,fallback_pct,collision_count,collision_rate_pct
-S1_disturbed_tracking,50,24000,24000,0,100.0,0,0.0,0,0.0,0,0.0
-S2_slip_corridor,50,24000,23689,258,99.779,53,0.221,0,0.0,0,0.0
-S3_dynamic_crossing,50,24000,23193,679,99.467,128,0.533,0,0.0,0,0.0
-S4_extreme_stress,50,24000,23216,649,99.438,135,0.562,0,0.0,0,0.0
+scenario,n_trials,total_steps,solved_exact,exact_conv_pct,solved_inaccurate,conv_incl_inacc_pct,max_iter_accepted,max_iter_accepted_pct,fallback_steps,fallback_pct,collision_count,collision_rate_pct
+S1_disturbed_tracking,50,24000,24000,100.0,0,100.0,0,0.0,0,0.0,0,0.0
+S2_slip_corridor,50,24000,23689,98.704,258,99.779,53,0.221,0,0.0,0,0.0
+S3_dynamic_crossing,50,24000,23193,96.638,679,99.467,128,0.533,0,0.0,0,0.0
+S4_extreme_stress,50,24000,23216,96.733,649,99.438,135,0.562,0,0.0,0,0.0
