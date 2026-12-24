@@ -75,6 +75,9 @@ outputs/
     ├── data/           # canonical_traces.npz, solver_profile.npz, phase2_mujoco_traces.npz (本地保留，Git 忽略)
     ├── figures/        # fig01..fig10.png (300 DPI；后期写论文时加 --export-pdf 生成矢量 PDF)
     └── animations/     # phase2_dynamic_avoidance.gif (本地保留，Git 忽略)
+├── phase3_ros2_ubuntu/
+│   ├── tables/         # ros2_8scenarios_summary.csv (Ubuntu 24.04 + ROS 2 Jazzy 8 组实时闭环实测汇总)
+│   └── figures/        # all4_scenarios_comparison.png, ros2_delay_limit_cycle_{before,after}.png, rviz2_8scenarios_contact_sheet.png
 └── video/              # Ubuntu 24.04 + ROS 2 Jazzy RViz2 实况录屏（S1–S4 × clean/noisy 共 8 个 H.264 MP4）
 ```
 

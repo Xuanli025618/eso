@@ -1,0 +1,9 @@
+scenario,mode,cmd_vel_hz,rmse_cm,cross_track_mean_cm,min_cbf_h_cm,solve_mean_ms,solve_p99_ms,feasible_pct,reverse_pct,rviz_trail_jitter_mm,pose_age_max_ms
+S1_disturbed_tracking,clean,50.2,8.2,2.0,,1.6,2.9,100.0,0.0,4.81,44.5
+S1_disturbed_tracking,noisy,50.3,10.3,2.5,,1.5,3.0,100.0,0.0,11.29,39.8
+S2_slip_corridor,clean,50.2,36.4,7.8,11.0,4.5,9.8,100.0,0.2,3.76,43.2
+S2_slip_corridor,noisy,50.1,85.9,15.9,3.7,5.1,13.9,100.0,8.2,10.88,49.5
+S3_dynamic_crossing,clean,50.3,51.1,17.2,6.6,5.2,13.1,100.0,7.5,6.51,45.6
+S3_dynamic_crossing,noisy,50.1,59.4,20.4,-1.9,4.8,13.8,100.0,7.4,11.36,47.2
+S4_extreme_stress,clean,50.3,44.9,16.9,9.5,5.3,10.7,100.0,5.5,6.85,45.3
+S4_extreme_stress,noisy,50.3,47.1,13.7,9.2,4.9,11.7,100.0,6.2,12.07,46.5
