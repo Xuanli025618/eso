@@ -1,7 +1,7 @@
-# Phase 1 边干边学：核心数学推导与复试白板防御笔记
+# Phase 1 数学推导：差速运动学、5 维扰动动力学与基准控制器
 
 > **对应代码**：`sim_core/robot_model.py`、`sim_core/trajectories.py`、`controllers/baselines.py`  
-> **学习原则（防完美主义）**：你不需要把《现代控制理论》和《凸优化》从头啃完。把下面 **4 组公式** 推一遍、对照代码看懂每一行，Phase 1 的数学底盘就已经超过 90% 的考研复试竞争者。
+> **内容概览**：整理差速移动机器人的非完整约束、计及速度环滞后的 5 维扰动模型，以及 Kanayama PID、离散 LTV-LQR 与 Pure-NMPC 基准控制器的核心数学推导。
 
 ---
 
@@ -56,17 +56,17 @@ $$v = v_r \cos e_\theta + k_x e_x, \qquad \omega = \omega_r + v_r \big(k_y e_y +
 
 $$\dot{V} = -k_x e_x^2 - \frac{v_r k_\theta}{k_y} \sin^2 e_\theta \le 0 \quad (v_r > 0,\, k_x, k_y, k_\theta > 0)$$
 
-> **复试加分点**：连你的“PID 基线”都是带前馈和李雅普诺夫理论背书的强基线，不是故意调烂来衬托 MPC 的稻草人！
+> **设计说明**：PID 基线采用带前馈与李雅普诺夫稳定背书的 Kanayama 非线性控制律，保证后续与 MPC 的对比建立在公平强基线之上。
 
 ---
 
-## 3. 离散 LTV-LQR 与“零速不可控”高频复试考点
+## 3. 离散 LTV-LQR 与零速不可控性分析
 
 在平衡点 $e = 0$、$\delta u = [v - v_r,\, \omega - \omega_r]^\top$ 附近对上面的误差方程一阶线性化（忽略二阶小量 $\omega e_y \approx \omega_r e_y$, $\sin e_\theta \approx e_\theta$, $\cos e_\theta \approx 1$）：
 
 $$\dot{e} = \underbrace{\begin{bmatrix} 0 & \omega_r & 0 \\ -\omega_r & 0 & v_r \\ 0 & 0 & 0 \end{bmatrix}}_{A_c} e + \underbrace{\begin{bmatrix} -1 & 0 \\ 0 & 0 \\ 0 & -1 \end{bmatrix}}_{B_c} \delta u$$
 
-1. **为什么当 $v_r = 0$ 时线性系统不可控？（导师最爱问！）**
+1. **零速不可控性（$v_r = 0$ 奇异点）**：
    当 $v_r = 0$ 且 $\omega_r = 0$ 时，能控性矩阵 $[B_c,\, A_c B_c,\, A_c^2 B_c]$ 的第 2 行全为 0，秩从 3 掉到 2！物理直觉极简单：**原地不动时，无论怎么转方向盘，都无法产生横向位移去消除 $e_y$**。这就是 `LTVLQRController` 中对 $|v_r| < 0.05$ 做线性化下限保护的数学依据。
 2. **精确离散化与 DARE 求解**：
    代码中使用增广矩阵指数 $\exp\!\left(\begin{bmatrix} A_c & B_c \\ 0 & 0 \end{bmatrix}\Delta t\right)$ 精确求得 $(A_d, B_d)$，再用 `scipy.linalg.solve_discrete_are` 求解离散代数黎卡提方程得到 $P$，反馈增益为：
@@ -83,7 +83,7 @@ $$\min_{X_{0:N},\, U_{0:N-1}} \sum_{k=0}^{N-1} \Big( \|x_k - x_{r,k}\|_Q^2 + \|u
 
 受限于多重打靶动力学连续约束 $x_{k+1} = F_{\text{RK4}}(x_k, u_k, \Delta t)$、速度幅值约束和加速度约束 $|\Delta u_k| \le a_{\max}\Delta t$。
 
-### 两个你必须懂的工程细节（防穿帮！）
+### 两个关键工程实现细节
 1. **多重打靶（Multiple Shooting） vs 单打靶（Single Shooting）**：
    我们把未来状态 $X_{0:N}$ 和控制 $U_{0:N-1}$ 同时作为决策变量，每步用等式约束缝合。相比只优化 $U$ 的单打靶，它的雅可比矩阵高度稀疏、数值条件数好得多，且天然支持**移位热启动（Shift Warm-Start）**。
 2. **$\pm\pi$ 航向角跳变陷阱**：

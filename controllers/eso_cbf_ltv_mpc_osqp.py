@@ -527,7 +527,7 @@ class ESOCBFLTVMPCController:
         u_ref: np.ndarray,
         obs_preds: list[tuple[np.ndarray, np.ndarray, float]],
         safety_margin: float,
-    ) -> tuple[bool, np.ndarray, np.ndarray, float]:
+    ) -> tuple[bool, np.ndarray, np.ndarray, float, str]:
         N, M, N_cbf = self.N, self.M, self.N_cbf
         ax_data = self._ax_template.copy()
         q = self._q_base.copy()
@@ -592,9 +592,14 @@ class ESOCBFLTVMPCController:
         res = self._osqp.solve(raise_error=False)
         status_val = int(res.info.status_val)
         has_valid_x = res.x is not None and np.all(np.isfinite(res.x))
-        ok = has_valid_x and (status_val in (1, 2) or (status_val == 7 and float(res.info.prim_res) < 0.15))
-        if not ok:
-            return False, x_bar, u_bar, 0.0
+        if has_valid_x and status_val == 1:
+            status_label = "solved_exact"
+        elif has_valid_x and status_val == 2:
+            status_label = "solved_inaccurate"
+        elif has_valid_x and status_val == 7 and float(res.info.prim_res) < 0.15:
+            status_label = "max_iter_accepted"
+        else:
+            return False, x_bar, u_bar, 0.0, "fallback"
 
         z_opt = np.asarray(res.x, dtype=float)
         self._warm_z = z_opt
@@ -605,7 +610,7 @@ class ESOCBFLTVMPCController:
         u_opt = z_opt[self._off_u : self._off_s].reshape((N, self.nu))
         s_opt = z_opt[self._off_s :]
         max_slack = float(np.max(np.maximum(s_opt, 0.0))) if len(s_opt) > 0 else 0.0
-        return True, x_opt, u_opt, max_slack
+        return True, x_opt, u_opt, max_slack, status_label
 
     def _safe_emergency_fallback(self, state: np.ndarray, obstacles: Sequence | None) -> np.ndarray:
         """Guaranteed-safe reactive braking/turn-away fallback if QP ever hits an edge case."""
@@ -910,10 +915,12 @@ class ESOCBFLTVMPCController:
         n_iters = self.sqp_iters_near_obs if min_pred_clear < 0.85 else 1
 
         feasible = False
+        solver_status = "fallback"
+        fallback_used = False
         x_opt, u_opt, max_slack = x_bar, u_bar, 0.0
 
         for it in range(n_iters):
-            ok, x_sol, u_sol, s_max = self._solve_one_qp(
+            ok, x_sol, u_sol, s_max, st_label = self._solve_one_qp(
                 x0=x0,
                 x_bar=x_bar,
                 u_bar=u_bar,
@@ -925,6 +932,7 @@ class ESOCBFLTVMPCController:
             )
             if ok:
                 feasible = True
+                solver_status = st_label
                 x_opt, u_opt, max_slack = x_sol, u_sol, s_max
                 if it + 1 < n_iters:
                     u_bar = np.clip(
@@ -943,13 +951,14 @@ class ESOCBFLTVMPCController:
                 u_cmd = self._nonlinear_cbf_safety_filter(x0, u_cmd, u_opt, d_hat, obs_preds, margin)
                 self._warm_u[0] = u_cmd
         else:
+            fallback_used = True
+            solver_status = "fallback"
             self._warm_u = None
             self._warm_z = None
             self._warm_y = None
             u_cmd = self._safe_emergency_fallback(x0, obstacles)
             if self.use_safety_filter and obs_preds:
                 u_cmd = self._nonlinear_cbf_safety_filter(x0, u_cmd, np.tile(u_cmd, (self.N, 1)), d_hat, obs_preds, margin)
-            feasible = True
 
         self._u_prev = u_cmd.copy()
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -961,4 +970,6 @@ class ESOCBFLTVMPCController:
             d_hat=d_hat.copy(),
             min_cbf_h=min_obs_clear if np.isfinite(min_obs_clear) else None,
             max_slack=max_slack,
+            solver_status=solver_status,
+            fallback_used=fallback_used,
         )

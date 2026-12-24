@@ -131,3 +131,32 @@ def test_50_monte_carlo_dynamic_obstacle_safety_and_realtime() -> None:
     median_p99 = float(np.median(all_p99))
     assert collisions == 0, f"Detected {collisions}/50 collisions! Worst clearance={worst_clear:.4f} m"
     assert median_p99 < 5.0, f"Median P99 solve time too high: {median_p99:.2f} ms"
+
+
+def test_osqp_never_fakes_feasible_on_fallback_and_reports_granular_status() -> None:
+    """Audit regression: emergency fallback MUST report feasible=False and fallback_used=True."""
+    params = RobotParams()
+    ctrl = ESOCBFLTVMPCController(dt=0.05, horizon=16, params=params, max_obstacles=6)
+    scen = build_scenario("S3_dynamic_crossing", seed=0, randomize=False)
+    rp, rc = scen.trajectory.horizon(0.0, 0.05, 16)
+    snaps = scen.obstacle_snapshots(0.0)
+    p0 = scen.trajectory.sample(0.0)
+    z0 = np.array([p0.x, p0.y, p0.theta, 0.0, 0.0], dtype=float)
+
+    # 1) Normal step reports valid granular OSQP status & fallback_used=False
+    out_ok = ctrl.compute(z0, rp, rc, obstacles=snaps)
+    assert out_ok.feasible is True
+    assert out_ok.fallback_used is False
+    assert out_ok.solver_status in {"solved_exact", "solved_inaccurate", "max_iter_accepted"}
+
+    # 2) Forced QP failure MUST NOT fake feasible=True
+    orig_solve = ctrl._solve_one_qp
+    try:
+        ctrl._solve_one_qp = lambda **kw: (False, kw["x_bar"], kw["u_bar"], 0.0, "fallback")
+        out_fb = ctrl.compute(z0, rp, rc, obstacles=snaps)
+        assert out_fb.feasible is False
+        assert out_fb.fallback_used is True
+        assert out_fb.solver_status == "fallback"
+        assert np.all(np.isfinite(out_fb.u))
+    finally:
+        ctrl._solve_one_qp = orig_solve

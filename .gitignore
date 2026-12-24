@@ -27,3 +27,8 @@ ros2_ws/log/
 *.bag
 *.db3
 *.mcap
+
+# Local private study / workflow handoff notes (kept locally, not pushed to public remote)
+private_study/
+AGENTS.md
+PROJECT_STATE.md

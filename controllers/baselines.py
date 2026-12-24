@@ -32,10 +32,12 @@ class ControlOutput:
     u: np.ndarray                         # Applied command [v_cmd, omega_cmd]
     solve_time_ms: float                  # Computation latency [ms]
     pred_traj: np.ndarray | None = None   # Optional predicted horizon (N+1, 3+)
-    feasible: bool = True                 # Solver convergence status
+    feasible: bool = True                 # True iff solver produced an accepted solution (never faked on fallback)
     d_hat: np.ndarray | None = None       # Optional ESO disturbance estimate [d_v, d_w, d_y]
     min_cbf_h: float | None = None        # Optional instantaneous min CBF margin [m]
     max_slack: float = 0.0                # Optional max CBF slack variable [m]
+    solver_status: str = "solved_exact"   # Granular status: solved_exact | solved_inaccurate | max_iter_accepted | fallback
+    fallback_used: bool = False           # True iff reactive emergency fallback took over after QP failure
 
 
 class KanayamaPIDController:
