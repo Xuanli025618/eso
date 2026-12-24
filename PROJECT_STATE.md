@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **Phase 1** | 已完成 | `a57f8db` | 差速 3D/5D 模型、8 字/圆轨迹、MuJoCo 3D 场景、PID/LTV-LQR/Pure-NMPC 基线、`docs/phase1_math_notes.md` |
 | **Phase 2** | **已冻结** | `v0.2-phase2-frozen` | 离散 LESO（匹配+非匹配侧滑）+ 初始锚定软 D-CBF + 稀疏 OSQP 实时求解（P99 < 5 ms）+ 双层非线性安全滤波 + 1200 次蒙特卡洛消融 + 2000 步压测 + MuJoCo 3D 闭环 + 10 张 IEEE 图 + 已核查 `docs/phase2_math_notes.md` |
-| **Phase 3** | **代码与离线验证完成**（待 Ubuntu RViz2 / 实车实测） | `80d611c` | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项含脏数据故障注入单测） |
+| **Phase 3** | **Ubuntu 24.04 + ROS 2 Jazzy 实机验证与录屏完成**（待 T3 实体小车实测） | `80d611c` → 本次提交 | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项脏数据单测 + 8 组 RViz2 实况录屏 `outputs/video/`） |
 | **Phase 4** | **已收官**（经只读代理核对通过） | `v0.4-phase4-complete` | `docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md` + 10 张本地矢量 PDF 论文图（`outputs/phase2_frozen/figures/fig01..fig10.pdf`） |
 
 ---
@@ -75,6 +75,7 @@ outputs/
     ├── data/           # canonical_traces.npz, solver_profile.npz, phase2_mujoco_traces.npz (本地保留，Git 忽略)
     ├── figures/        # fig01..fig10.png (300 DPI；后期写论文时加 --export-pdf 生成矢量 PDF)
     └── animations/     # phase2_dynamic_avoidance.gif (本地保留，Git 忽略)
+└── video/              # Ubuntu 24.04 + ROS 2 Jazzy RViz2 实况录屏（S1–S4 × clean/noisy 共 8 个 H.264 MP4）
 ```
 
 ---
@@ -94,11 +95,14 @@ outputs/
 7. **Phase 3 脏数据压测抓出的两个真实 Sim2Real 坑（已修复）**：
    - **障碍物一帧差分测速噪声放大 42×**：30 Hz ArUco 伴随 `1.2 cm` 噪声直接做 `(p_k - p_{k-1})/dt` 导致速度误差飙升至 `0.63 m/s`（真速的 2 倍），诱发 D-CBF 误判反向绕障碰撞；已改为恒速 **Alpha-Beta 滤波器**（`pos_alpha=0.30, vel_beta=0.04`, `max_extrapolate_s=0.45 s`），测速误差骤降 **8×**（均值 `0.031 m/s`）且跨 `0.4 s` 遮挡不断流。
    - **双速率 50 Hz 二次限斜率叠加 ~25 ms 滞后**：冻结 20 Hz MPC 已内置 `a_max * 0.05` 速率约束，若 50 Hz 看门狗再用同值 `a_max * 0.02` 截断，会把合法单步指令切成 3 拍阶梯波并叠加 40 ms 通信延迟引发碰撞；已在 `ControllerRuntimeConfig.to_watchdog_config()` 按 `mpc_dt / pub_dt` 放宽单拍保护天花板，既保持异常尖峰拦截又消除二次滞后（5 种子脏数据压测碰撞率由 `4/5` 降至 **`0/5`**）。
+8. **Ubuntu 24.04 + ROS 2 Jazzy 实机多节点联调抓出的延迟极限环与可视化坑（已仅在 `ros2_ws/` 内修复，冻结核心零改动）**：
+   - **ROS 2 异步链路 + 40 ms 指令延迟诱发 LESO 画龙极限环**：多节点独立定时器额外叠加 `20–35 ms` 通信等待，总延迟达 `60–75 ms`，高带宽冻结 LESO（`omega_o=16`）误将延迟当成反相扰动（`d_w` 飙至 `±5.2 rad/s²`）引发 0.5 Hz 剧烈摆尾脱轨；已在 `ros2_ws` 内新增时间对齐前向延迟补偿（Smith 预测器同步外推状态/障碍物/参考轨迹，`cmd_latency_comp_s`: Noisy `45 ms` / Clean `15 ms`），配合 `aruco_ekf_node` 在 `/imu` 后事件同步发布、`mpc_controller_node` 固定相位 20/50 Hz 调度（`/cmd_vel` 稳定 `50.1–50.3 Hz`）及 `odom_std_v=0.22`，彻底消除极限环并将 `S4 Noisy` 横偏压至 `13.7 cm`（净距 `+9.2 cm`）、`S3 Clean` 净距升至 `+6.6 cm`；
+   - **障碍物速度硬死区阶跃抖动与静态柱假箭头**：改为连续线性软收缩死区（`vel_deadband_mps=0.03`）+ 3 帧缺检幽灵清理；RViz2 采用 `Billboards` 粗实带 + 仅显示层轻度 EMA 平滑 + 420 点防跨圈重影，不给控制回路引入额外滞后。
 
 ---
 
-## 6. 后续落地待办（项目软件与资料已全部收官）
+## 6. 后续落地待办（项目软件、Ubuntu RViz2 8 组录屏与复试/毕设资料已全部收官）
 
-- **唯一后续现场动作 — Ubuntu 24.04 + ROS 2 Jazzy 录屏 & T3 实车标定**：
-  1. 在 Ubuntu 24.04 下按 `docs/phase3_sim2real_guide.md` 执行 `colcon build --symlink-install`，运行 `sim_demo.launch.py`（`noisy_mode:=true`）录屏 RViz2 动态避障，补入毕设第 5 章与答辩 P8；
-  2. T3 实车到位后按手册 4 步清单完成架空测试 → `tau_v`/`tau_omega` 与死区辨识 → 四点 ArUco 单应标定与 CycloneDDS 单播 → 低速圆/8 字/动障场地实测，将实车曲线回填至 `docs/thesis_outline.md` 第 5.4 节预留槽位。
+- **唯一后续现场动作 — T3 实车硬件标定与场地实测**：
+  1. 已完成 Ubuntu 24.04 + ROS 2 Jazzy `colcon build --symlink-install` 全链路实测，并将 `S1–S4 × clean/noisy` 共 8 组 25 s 高清 RViz2 录屏归档至 `outputs/video/`（可直接嵌入毕设第 5 章与答辩 PPT）；
+  2. T3 实车到位后按 `docs/phase3_sim2real_guide.md` 4 步清单完成架空测试 → `tau_v`/`tau_omega` 与死区辨识 → 四点 ArUco 单应标定与 CycloneDDS 单播 → 低速圆/8 字/动障场地实测，将实车曲线回填至 `docs/thesis_outline.md` 第 5.4 节预留槽位。

@@ -99,6 +99,7 @@ class VirtualRobotSimNode(Node):
             dtype=float,
         )
         self._sim_t = 0.0
+        self._last_wall_t: float | None = None
         self._rng = np.random.default_rng(self._seed + 2026)
         self._cmd_queue: deque[tuple[float, np.ndarray]] = deque()
         self._active_u = np.zeros(2, dtype=float)
@@ -123,13 +124,26 @@ class VirtualRobotSimNode(Node):
         self._cmd_queue.append((deliver_t, u))
 
     def _on_sim_step(self) -> None:
-        while self._cmd_queue and self._cmd_queue[0][0] <= self._sim_t + 1e-9:
-            _, self._active_u = self._cmd_queue.popleft()
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if self._last_wall_t is None:
+            self._last_wall_t = now
+            dt_total = self._sim_dt
+        else:
+            dt_total = min(max(now - self._last_wall_t, 0.0), 0.05)
+            self._last_wall_t = now
+            if dt_total <= 1e-6:
+                return
 
-        t_mod = self._sim_t % max(self._scenario.duration, 1.0)
-        d_true = self._scenario.disturbance_at(t_mod)
-        self._z = rk4_step_perturbed(self._z, self._active_u, self._sim_dt, self._plant_params, d=d_true)
-        self._sim_t += self._sim_dt
+        n_sub = max(1, int(math.ceil(dt_total / self._sim_dt)))
+        dt_sub = dt_total / n_sub
+        dur = max(self._scenario.duration, 1.0)
+        for _ in range(n_sub):
+            while self._cmd_queue and self._cmd_queue[0][0] <= self._sim_t + 1e-9:
+                _, self._active_u = self._cmd_queue.popleft()
+            t_mod = self._sim_t % dur
+            d_true = self._scenario.disturbance_at(t_mod)
+            self._z = rk4_step_perturbed(self._z, self._active_u, dt_sub, self._plant_params, d=d_true)
+            self._sim_t += dt_sub
 
     def _on_odom_imu_pub(self) -> None:
         stamp = self.get_clock().now().to_msg()

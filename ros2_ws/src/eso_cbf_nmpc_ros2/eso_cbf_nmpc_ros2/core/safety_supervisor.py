@@ -40,6 +40,10 @@ class SafetySupervisor:
     def estop_active(self) -> bool:
         return self._estop
 
+    @property
+    def last_cmd(self) -> np.ndarray:
+        return self._last_cmd.copy()
+
     def trigger_estop(self, reason: str = "manual_estop") -> None:
         self._estop = True
         self._estop_reason = str(reason)

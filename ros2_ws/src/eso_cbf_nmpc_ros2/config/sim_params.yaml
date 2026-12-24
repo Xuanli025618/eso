@@ -19,7 +19,7 @@ aruco_ekf_node:
     proc_std_theta: 0.06
     proc_std_v: 0.45
     proc_std_omega: 0.75
-    odom_std_v: 0.06
+    odom_std_v: 0.22
     odom_std_omega: 0.10
     imu_std_omega: 0.04
     aruco_std_xy: 0.015
@@ -40,7 +40,7 @@ mpc_controller_node:
     max_obstacles: 6
     omega_o: 16.0
     cbf_gamma: 0.22
-    safety_margin: 0.08
+    safety_margin: 0.10
     margin_max: 0.14
     use_eso: true
     use_safety_filter: true
@@ -62,6 +62,7 @@ mpc_controller_node:
     pose_timeout_s: 0.25
     deadzone_v: 0.0
     deadzone_omega: 0.0
+    cmd_latency_comp_s: 0.045
 
 virtual_robot_sim_node:
   ros__parameters:

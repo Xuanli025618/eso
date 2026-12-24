@@ -20,6 +20,8 @@ from .safety_supervisor import SafeCommandResult, SafetySupervisor
 
 _FROZEN = load_frozen_modules()
 RobotParams = _FROZEN.RobotParams
+ObstacleSnapshot = _FROZEN.ObstacleSnapshot
+rk4_step_perturbed = _FROZEN.rk4_step_perturbed
 FigureEightTrajectory = _FROZEN.FigureEightTrajectory
 CircleTrajectory = _FROZEN.CircleTrajectory
 ESOCBFLTVMPCController = _FROZEN.ESOCBFLTVMPCController
@@ -135,13 +137,40 @@ class ControllerRuntime:
             self._start_time = t_now
 
         traj_t = max(0.0, t_now - self._start_time)
-        ref_poses, ref_ctrls = self.trajectory.horizon(traj_t, self.cfg.mpc_dt, self.cfg.horizon)
+        state_in = np.asarray(state_5d, dtype=float)
+        obs_in = obstacles
+        comp_s = max(0.0, float(self.cfg.cmd_latency_comp_s))
+        if comp_s > 1e-6 and self._solve_count > 0:
+            # Time-aligned nominal Smith-predictor rollout: advance robot state, dynamic
+            # obstacles, and reference horizon consistently by the estimated transport lag
+            # so the frozen Phase 2 LESO/MPC operates without delay-induced phase lag.
+            state_in = rk4_step_perturbed(
+                state_in,
+                self.supervisor.last_cmd,
+                comp_s,
+                self.params,
+            )
+            if obstacles:
+                obs_in = [
+                    ObstacleSnapshot(
+                        pos=np.asarray(o.pos, dtype=float) + comp_s * np.asarray(o.vel, dtype=float),
+                        vel=np.asarray(o.vel, dtype=float),
+                        radius=float(o.radius),
+                    )
+                    for o in obstacles
+                ]
+
+        ref_poses, ref_ctrls = self.trajectory.horizon(
+            traj_t + (comp_s if self._solve_count > 0 else 0.0),
+            self.cfg.mpc_dt,
+            self.cfg.horizon,
+        )
 
         out = self.controller.compute(
-            np.asarray(state_5d, dtype=float),
+            state_in,
             ref_poses,
             ref_ctrls,
-            obstacles=obstacles,
+            obstacles=obs_in,
         )
         self._last_raw_u = out.u.copy()
         self._solve_count += 1

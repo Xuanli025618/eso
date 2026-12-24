@@ -8,7 +8,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -71,7 +71,23 @@ def generate_launch_description() -> LaunchDescription:
         name="mpc_controller_node",
         output="screen",
         emulate_tty=True,
-        parameters=[sim_params_file],
+        parameters=[
+            sim_params_file,
+            {
+                "cmd_latency_comp_s": ParameterValue(
+                    PythonExpression(
+                        ["0.045 if '", LaunchConfiguration("noisy_mode"), "'.lower() == 'true' else 0.015"]
+                    ),
+                    value_type=float,
+                ),
+                "safety_margin": ParameterValue(
+                    PythonExpression(
+                        ["0.10 if '", LaunchConfiguration("noisy_mode"), "'.lower() == 'true' else 0.085"]
+                    ),
+                    value_type=float,
+                ),
+            },
+        ],
     )
 
     rviz_node = Node(

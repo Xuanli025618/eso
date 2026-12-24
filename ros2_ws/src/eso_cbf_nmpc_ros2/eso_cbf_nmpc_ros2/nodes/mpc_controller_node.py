@@ -79,6 +79,7 @@ class MPCControllerNode(Node):
         self.declare_parameter("pose_timeout_s", 0.25)
         self.declare_parameter("deadzone_v", 0.0)
         self.declare_parameter("deadzone_omega", 0.0)
+        self.declare_parameter("cmd_latency_comp_s", 0.0)
 
         self._odom_frame = str(self.get_parameter("odom_frame").value)
         cfg = ControllerRuntimeConfig(
@@ -111,6 +112,7 @@ class MPCControllerNode(Node):
             pose_timeout_s=float(self.get_parameter("pose_timeout_s").value),
             deadzone_v=float(self.get_parameter("deadzone_v").value),
             deadzone_omega=float(self.get_parameter("deadzone_omega").value),
+            cmd_latency_comp_s=float(self.get_parameter("cmd_latency_comp_s").value),
         )
         self._runtime = ControllerRuntime(cfg)
         self._ref_full = self._runtime.sample_full_reference_path(140)
@@ -119,6 +121,7 @@ class MPCControllerNode(Node):
         self._latest_state_t: float | None = None
         self._latest_obstacles: list = []
         self._actual_trail: list[PoseStamped] = []
+        self._trail_ema_xy: np.ndarray | None = None
 
         self.create_subscription(Odometry, "/eso_cbf/odom_fused", self._on_odom_fused, 10)
         self.create_subscription(Float64MultiArray, "/eso_cbf/obstacles", self._on_obstacles, 10)
@@ -131,11 +134,16 @@ class MPCControllerNode(Node):
         self._pub_markers = self.create_publisher(MarkerArray, "/eso_cbf/markers", 10)
         self._pub_diag = self.create_publisher(Float64MultiArray, "/eso_cbf/diagnostics", 10)
 
-        self.create_timer(cfg.mpc_dt, self._on_mpc_timer)
-        self.create_timer(cfg.pub_dt, self._on_pub_timer)
+        self._next_mpc_t: float | None = None
+        self._next_pub_t: float | None = None
+        self._mpc_dt = cfg.mpc_dt
+        self._pub_dt = cfg.pub_dt
+        # Fixed-phase 200 Hz poll runs exact 20 Hz MPC right before exact 50 Hz /cmd_vel
+        # publish (and before RViz2 marker serialization) with zero period drift.
+        self.create_timer(0.005, self._on_master_timer)
         self.get_logger().info(
             f"MPCControllerNode ready (MPC={cfg.mpc_rate_hz:.1f} Hz, watchdog/pub={cfg.pub_rate_hz:.1f} Hz, "
-            f"traj={cfg.trajectory_type}, N={cfg.horizon})"
+            f"traj={cfg.trajectory_type}, N={cfg.horizon}, latency_comp={cfg.cmd_latency_comp_s*1e3:.0f} ms)"
         )
 
     def _now_sec(self) -> float:
@@ -179,22 +187,35 @@ class MPCControllerNode(Node):
             self._runtime.supervisor.clear_estop()
             self.get_logger().info("E-STOP cleared via /eso_cbf/estop.")
 
-    def _on_mpc_timer(self) -> None:
-        if self._latest_state is None:
-            return
+    def _on_master_timer(self) -> None:
         t = self._now_sec()
-        tick = self._runtime.step_mpc(
-            now=t,
-            state_5d=self._latest_state,
-            state_timestamp=self._latest_state_t,
-            obstacles=self._latest_obstacles,
-        )
-        if tick is None:
-            return
-        self._publish_rviz(tick)
+        tick = None
+        if self._latest_state is not None:
+            if self._next_mpc_t is None:
+                self._next_mpc_t = t
+            if t >= self._next_mpc_t - 0.001:
+                self._next_mpc_t += self._mpc_dt
+                if t - self._next_mpc_t > self._mpc_dt:
+                    self._next_mpc_t = t + self._mpc_dt
+                tick = self._runtime.step_mpc(
+                    now=t,
+                    state_5d=self._latest_state,
+                    state_timestamp=self._latest_state_t,
+                    obstacles=self._latest_obstacles,
+                )
 
-    def _on_pub_timer(self) -> None:
-        t = self._now_sec()
+        if self._next_pub_t is None:
+            self._next_pub_t = t
+        if t >= self._next_pub_t - 0.001:
+            self._next_pub_t += self._pub_dt
+            if t - self._next_pub_t > self._pub_dt:
+                self._next_pub_t = t + self._pub_dt
+            self._publish_cmd_and_diag(t)
+
+        if tick is not None:
+            self._publish_rviz(tick)
+
+    def _publish_cmd_and_diag(self, t: float) -> None:
         res = self._runtime.step_publish(now=t, state_timestamp=self._latest_state_t)
 
         cmd = Twist()
@@ -244,18 +265,24 @@ class MPCControllerNode(Node):
         pred_msg.poses = [_pose_stamped(p[0], p[1], p[2], frame, stamp) for p in tick.pred_traj]
         self._pub_pred_path.publish(pred_msg)
 
-        # 3) Actual robot trail (capped at 500 points)
+        # 3) Actual robot trail (display-only light EMA smoothing so RViz2 line stays crisp
+        #    under noisy ArUco without adding any phase lag to the control loop; capped ~21 s)
         if self._latest_state is not None:
+            raw_xy = np.array([self._latest_state[0], self._latest_state[1]], dtype=float)
+            if self._trail_ema_xy is None or float(np.linalg.norm(raw_xy - self._trail_ema_xy)) > 0.5:
+                self._trail_ema_xy = raw_xy
+            else:
+                self._trail_ema_xy = 0.55 * raw_xy + 0.45 * self._trail_ema_xy
             self._actual_trail.append(
                 _pose_stamped(
-                    self._latest_state[0],
-                    self._latest_state[1],
+                    float(self._trail_ema_xy[0]),
+                    float(self._trail_ema_xy[1]),
                     self._latest_state[2],
                     frame,
                     stamp,
                 )
             )
-            if len(self._actual_trail) > 500:
+            if len(self._actual_trail) > 420:
                 self._actual_trail.pop(0)
             act_msg = Path()
             act_msg.header.stamp = stamp
@@ -266,11 +293,17 @@ class MPCControllerNode(Node):
         # 4) MarkerArray: robot footprint + safety ring + dynamic obstacles + velocity arrows + HUD
         ma = MarkerArray()
         clear_m = Marker()
+        clear_m.header.frame_id = frame
+        clear_m.header.stamp = stamp
         clear_m.action = Marker.DELETEALL
         ma.markers.append(clear_m)
 
         if self._latest_state is not None:
-            rx, ry = float(self._latest_state[0]), float(self._latest_state[1])
+            rx, ry, rth = (
+                float(self._latest_state[0]),
+                float(self._latest_state[1]),
+                float(self._latest_state[2]),
+            )
             body_m = Marker()
             body_m.header.frame_id = frame
             body_m.header.stamp = stamp
@@ -286,6 +319,24 @@ class MPCControllerNode(Node):
             body_m.scale.z = 0.12
             body_m.color.r, body_m.color.g, body_m.color.b, body_m.color.a = (0.12, 0.56, 0.95, 0.85)
             ma.markers.append(body_m)
+
+            # Robot heading indicator arrow
+            head_m = Marker()
+            head_m.header.frame_id = frame
+            head_m.header.stamp = stamp
+            head_m.ns = "robot"
+            head_m.id = 2
+            head_m.type = Marker.ARROW
+            head_m.action = Marker.ADD
+            head_m.points = [
+                Point(x=rx, y=ry, z=0.14),
+                Point(x=rx + 0.24 * math.cos(rth), y=ry + 0.24 * math.sin(rth), z=0.14),
+            ]
+            head_m.scale.x = 0.03
+            head_m.scale.y = 0.06
+            head_m.scale.z = 0.06
+            head_m.color.r, head_m.color.g, head_m.color.b, head_m.color.a = (1.0, 1.0, 1.0, 0.95)
+            ma.markers.append(head_m)
 
             # Adaptive safety margin halo
             halo_r = self._runtime.params.body_radius + self._runtime.cfg.safety_margin
@@ -313,9 +364,9 @@ class MPCControllerNode(Node):
             hud.action = Marker.ADD
             hud.pose.position.x = rx
             hud.pose.position.y = ry
-            hud.pose.position.z = 0.42
-            hud.scale.z = 0.12
-            hud.color.r, hud.color.g, hud.color.b, hud.color.a = (1.0, 1.0, 1.0, 0.95)
+            hud.pose.position.z = 0.46
+            hud.scale.z = 0.14
+            hud.color.r, hud.color.g, hud.color.b, hud.color.a = (1.0, 1.0, 1.0, 0.98)
             clr_txt = "inf" if tick.min_cbf_h is None else f"{tick.min_cbf_h*100:.1f}cm"
             hud.text = (
                 f"OSQP {tick.solve_time_ms:.2f}ms | clr={clr_txt}\n"

@@ -63,6 +63,7 @@ class ObstacleTrackerConfig:
     vel_beta: float = 0.04
     vel_ema_alpha: float = 0.45
     max_speed_mps: float = 2.5
+    vel_deadband_mps: float = 0.03
     track_timeout_s: float = 0.60
     max_extrapolate_s: float = 0.45
     default_radius_m: float = 0.20
@@ -133,10 +134,11 @@ class ControllerRuntimeConfig:
     tau_v: float = 0.08
     tau_omega: float = 0.08
 
-    # Safety supervisor settings
+    # Safety supervisor & latency compensation settings
     pose_timeout_s: float = 0.25
     deadzone_v: float = 0.0
     deadzone_omega: float = 0.0
+    cmd_latency_comp_s: float = 0.0
 
     @property
     def mpc_dt(self) -> float:

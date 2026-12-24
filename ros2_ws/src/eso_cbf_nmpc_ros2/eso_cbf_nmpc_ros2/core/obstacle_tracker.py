@@ -25,6 +25,7 @@ class _TrackedObstacle:
     vel: np.ndarray        # [vx, vy]
     radius: float
     last_seen: float
+    missed_frames: int = 0
 
 
 class DynamicObstacleTracker:
@@ -87,6 +88,7 @@ class DynamicObstacleTracker:
 
         tr.radius = rad
         tr.last_seen = max(t_now, tr.last_seen)
+        tr.missed_frames = 0
 
     def _clamp_vel(self, vel: np.ndarray) -> np.ndarray:
         speed = float(np.linalg.norm(vel))
@@ -137,6 +139,16 @@ class DynamicObstacleTracker:
                 self._next_anon_id += 1
                 self._update_single_track(new_id, p, rad, t_now)
 
+        # Drop anonymous tracks missing across several consecutive full-frame scans
+        # (prevents lingering ghost obstacles on lap reset or out-of-FOV exit).
+        if positions_and_radii:
+            for tid in list(unmatched_tracks):
+                tr = self._tracks.get(tid)
+                if tr is not None:
+                    tr.missed_frames += 1
+                    if tr.missed_frames >= 3:
+                        del self._tracks[tid]
+
     def prune_stale(self, now: float) -> None:
         """Drop obstacles unseen for longer than `track_timeout_s`."""
         t_now = float(now)
@@ -156,13 +168,23 @@ class DynamicObstacleTracker:
         self.prune_stale(t_now)
 
         snaps = []
+        deadband = max(0.0, float(self.cfg.vel_deadband_mps))
         for tr in self._tracks.values():
             dt_ext = max(0.0, min(t_now - tr.last_seen, self.cfg.max_extrapolate_s))
-            pos_now = tr.pos + dt_ext * tr.vel
+            vel_out = tr.vel.copy()
+            if deadband > 0.0:
+                speed = float(np.linalg.norm(vel_out))
+                if speed <= deadband:
+                    vel_out = np.zeros(2, dtype=float)
+                elif speed < 2.0 * deadband:
+                    # Continuous linear ramp from 0 at deadband to full velocity at 2*deadband
+                    # (suppresses static-obstacle noise arrows without hard step chatter).
+                    vel_out = vel_out * ((speed - deadband) / deadband)
+            pos_now = tr.pos + dt_ext * vel_out
             snaps.append(
                 ObstacleSnapshot(
                     pos=pos_now.copy(),
-                    vel=tr.vel.copy(),
+                    vel=vel_out,
                     radius=float(tr.radius),
                 )
             )

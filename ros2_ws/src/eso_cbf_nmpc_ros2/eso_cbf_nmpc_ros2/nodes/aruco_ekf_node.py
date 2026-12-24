@@ -162,9 +162,11 @@ class ArucoEKFNode(Node):
         self._tf_broadcaster = TransformBroadcaster(self)
 
         rate_hz = max(1.0, float(self.get_parameter("publish_rate_hz").value))
-        self.create_timer(1.0 / rate_hz, self._on_publish_timer)
+        self._pub_dt = 1.0 / rate_hz
+        self._last_pub_t: float = -1e9
+        self.create_timer(self._pub_dt, self._on_publish_timer)
         self.get_logger().info(
-            f"ArucoEKFNode ready (pub={rate_hz:.1f} Hz, use_camera_aruco={self._use_camera})"
+            f"ArucoEKFNode ready (pub={rate_hz:.1f} Hz event-synced, use_camera_aruco={self._use_camera})"
         )
 
     def _init_opencv_aruco(self, dict_name: str) -> None:
@@ -206,6 +208,9 @@ class ArucoEKFNode(Node):
             timestamp=t,
             u_cmd=self._last_cmd,
         )
+        # Publish immediately after /imu (which follows /odom) so both twist & gyro are fused.
+        if self._ekf.initialized and (t - self._last_pub_t) >= 0.5 * self._pub_dt:
+            self._publish_fused_state(t)
 
     def _on_sim_aruco_pose(self, msg: PoseStamped) -> None:
         t = self._now_sec()
@@ -275,7 +280,13 @@ class ArucoEKFNode(Node):
         t = self._now_sec()
         if not self._ekf.initialized:
             return
+        # Fallback keepalive if /odom is absent or slower than publish_rate_hz
+        if (t - self._last_pub_t) < 0.85 * self._pub_dt:
+            return
+        self._publish_fused_state(t)
 
+    def _publish_fused_state(self, t: float) -> None:
+        self._last_pub_t = t
         self._ekf.predict_to(t, u_cmd=self._last_cmd)
         est = self._ekf.estimate(now=t)
         px, py, th, v, w = est.state
