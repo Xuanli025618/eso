@@ -45,4 +45,4 @@ uv pip install --python .venv\Scripts\python.exe -e .
 - [x] **Phase 1**：工程初始化、差速模型与 MuJoCo 场景、PID / LTV-LQR / Pure-NMPC 基线对比
 - [x] **Phase 2**：离散 ESO 抗扰（含非匹配侧滑前馈）+ 初始锚定软 D-CBF + OSQP 实时加速（P99 < 5 ms）+ 双层非线性安全滤波 + 6 算法 × 4 工况 × 50 种子消融 & 10 张 IEEE 图 & MuJoCo 3D 闭环（已冻结）
 - [x] **Phase 3（代码与离线验证）**：ROS 2 Jazzy 功能包 `eso_cbf_nmpc_ros2`、ArUco/EKF 抗野值融合、Alpha-Beta 动障追踪、双速率安全看门狗、RViz2 仿真替身、CycloneDDS 配置、实车联调手册与 6 项脏数据故障注入单测（待切 Ubuntu 24.04 编译录屏与实车联调）
-- [ ] **Phase 4**：Git 封存归档与 STAR 复试防穿帮资料整理
+- [x] **Phase 4（已收官）**：考研复试 STAR 工具包（[star_interview_kit.md](docs/star_interview_kit.md)）、30 道教授深挖问答（[professor_qa_30.md](docs/professor_qa_30.md)）、毕设论文提纲与资产映射（[thesis_outline.md](docs/thesis_outline.md)）、工程排雷手记（[debugging_journal.md](docs/debugging_journal.md)）及 10 张 IEEE 矢量 PDF 图本地批量导出

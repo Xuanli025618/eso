@@ -1,6 +1,6 @@
 # PROJECT_STATE — 项目状态与跨对话交接本
 
-> **最后更新**：2026-12-24（Phase 3 ROS 2 Jazzy 功能包与脏数据故障注入闭环测试落地）  
+> **最后更新**：2026-12-24（Phase 4 复试 STAR / 30 问 / 毕设提纲 / 排雷手记 & 10 张矢量 PDF 全部收官）  
 > **目标**：《复杂干扰下移动机器人轨迹跟踪与动态避障的实时预测控制设计与实现》（2028 控制工程考研复试 STAR 核心项目 + 本科毕业设计）  
 > **硬件路线**：T3 集成开源 ROS 2 差速小车（2200–3200 元）+ 俯视 USB 相机 ArUco 真值追踪；实车阶段切 Ubuntu 24.04 双系统 + ROS 2 Jazzy + `rmw_cyclonedds_cpp`。
 
@@ -12,8 +12,8 @@
 |---|---|---|---|
 | **Phase 1** | 已完成 | `a57f8db` | 差速 3D/5D 模型、8 字/圆轨迹、MuJoCo 3D 场景、PID/LTV-LQR/Pure-NMPC 基线、`docs/phase1_math_notes.md` |
 | **Phase 2** | **已冻结** | `v0.2-phase2-frozen` | 离散 LESO（匹配+非匹配侧滑）+ 初始锚定软 D-CBF + 稀疏 OSQP 实时求解（P99 < 5 ms）+ 双层非线性安全滤波 + 1200 次蒙特卡洛消融 + 2000 步压测 + MuJoCo 3D 闭环 + 10 张 IEEE 图 + 已核查 `docs/phase2_math_notes.md` |
-| **Phase 3** | **代码与离线验证完成**（待 Ubuntu RViz2 / 实车实测） | `feat(phase3)` | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项含脏数据故障注入单测） |
-| **Phase 4** | 待开始 | — | 复试与毕设资料包（`docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md`）+ 论文矢量 PDF 统一导出 |
+| **Phase 3** | **代码与离线验证完成**（待 Ubuntu RViz2 / 实车实测） | `80d611c` | `ros2_ws/src/eso_cbf_nmpc_ros2/`（纯 Python `core/` + 3 个 ROS 2 Jazzy 薄节点 + RViz2/launch/YAML + CycloneDDS 配置 + `docs/phase3_sim2real_guide.md` + 6 项含脏数据故障注入单测） |
+| **Phase 4** | **已收官**（经只读代理核对通过） | `v0.4-phase4-complete` | `docs/star_interview_kit.md`、`docs/professor_qa_30.md`、`docs/thesis_outline.md`、`docs/debugging_journal.md` + 10 张本地矢量 PDF 论文图（`outputs/phase2_frozen/figures/fig01..fig10.pdf`） |
 
 ---
 
@@ -97,13 +97,8 @@ outputs/
 
 ---
 
-## 6. 下一步待办（开新对话可直接点选）
+## 6. 后续落地待办（项目软件与资料已全部收官）
 
-- **选项 A — Ubuntu 24.04 + ROS 2 Jazzy 真环境实测 & T3 上车**：
-  1. 在 Ubuntu 24.04 下按 `docs/phase3_sim2real_guide.md` 执行 `colcon build --symlink-install`，运行 `sim_demo.launch.py`（`noisy_mode:=true`）录屏 RViz2 动态避障；
-  2. 实车到位后按手册完成 4 步联调（架空轮子极性/急停 → `tau_v`/`tau_omega` 与死区标定 → 四点 ArUco 单应标定与 CycloneDDS 单播 → 低速圆/8 字/动障实测）。
-- **选项 B — Phase 4（复试 STAR 与毕设写作资料包）**：
-  1. `docs/star_interview_kit.md`（简历 4 句 STAR 锚点、中英文 3 分钟口播、8 页答辩 PPT 提纲）；
-  2. `docs/professor_qa_30.md`（30 道控制教授高频深挖问答 + 白板推导 + 代码/表格引用）；
-  3. `docs/thesis_outline.md`（5 章毕设提纲，逐节映射 `fig01`–`fig10` 与 `tables/*.csv`）；
-  4. `docs/debugging_journal.md`（工程调参踩坑手记，直接复用第 5 节实测排雷素材）。
+- **唯一后续现场动作 — Ubuntu 24.04 + ROS 2 Jazzy 录屏 & T3 实车标定**：
+  1. 在 Ubuntu 24.04 下按 `docs/phase3_sim2real_guide.md` 执行 `colcon build --symlink-install`，运行 `sim_demo.launch.py`（`noisy_mode:=true`）录屏 RViz2 动态避障，补入毕设第 5 章与答辩 P8；
+  2. T3 实车到位后按手册 4 步清单完成架空测试 → `tau_v`/`tau_omega` 与死区辨识 → 四点 ArUco 单应标定与 CycloneDDS 单播 → 低速圆/8 字/动障场地实测，将实车曲线回填至 `docs/thesis_outline.md` 第 5.4 节预留槽位。
